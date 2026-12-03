@@ -1,0 +1,77 @@
+/* Tokens do protótipo do painel BI da PADI.
+   Paleta v2 + estilo flat v3/v4 (ver ../wireframe-painel-bi/2026-11-24-escopo-wireframe-navegavel.md, seção 8).
+   Regra central: a cor de ação nunca é a cor de dado. */
+:root {
+  /* Canvas: largura de notebook básico. A altura cresce com a página (rolagem vertical). */
+  --canvas-w: 1366px;
+  --gutter: 24px;
+  --gap: 16px;
+
+  /* Ação: tudo o que se clica */
+  --action: #C2006B;
+  --action-hover: #A3005A;
+  --action-soft: #FCE4F1;
+
+  /* Dado: o que só se lê */
+  --data: #5B2BA8;
+  --data-soft: #E7DEF6;
+  --track: #E0E0E0;
+  --ref-brasil: #0A7FA6;
+  --your-school: #FEF71C;
+
+  /* Semânticas (sempre com seta, nunca só a cor) */
+  --up: #12805C;
+  --down: #C8381A;
+  --neutral: #8D8D8D;
+
+  /* Escalas ordenadas, do pior para o melhor */
+  --z1: #C8381A;
+  --z2: #E8912A;
+  --z3: #6CC3A0;
+  --z4: #12805C;
+  --likert-neutral: #C9C5D3;
+
+  /* Estrutura (cinzas do Carbon) */
+  --bg: #F4F3F7;
+  --surface: #FFFFFF;
+  --border: #E0E0E0;
+  --control-border: #8D8D8D;
+  --text: #1E1A26;
+  --text-2: #525252;
+  --text-3: #6F6F6F;
+
+  /* Cores puras do site, só na faixa decorativa e no logo */
+  --brand-magenta: #FF00A0;
+  --brand-roxo: #A565ED;
+  --brand-ciano: #5CDDFD;
+  --brand-amarelo: #FEF71C;
+  --brand-menta: #00FFB6;
+
+  /* Anotações da proposta (camada de apresentação, não vai para o Power BI) */
+  --note: #0B4B4C;
+  --tag-parcial-bg: #FFF6A8;
+  --tag-parcial-fg: #5C5200;
+  --tag-lake-bg: #D8FFF3;
+  --tag-lake-fg: #0B5A40;
+  --tag-novo-line: #C9A800;
+
+  /* Tipografia: Segoe UI é a fonte padrão do Power BI */
+  --font: "Segoe UI", Selawik, "Helvetica Neue", Arial, sans-serif;
+  /* Escala v6: texto comum em 14 px (antes 12), o resto proporcional (cerca de +15%) */
+  --fs-xs: 13px;
+  --fs-sm: 14px;
+  --fs-md: 15px;
+  --fs-lg: 18px;
+  --fs-xl: 22px;
+  --fs-kpi: 34px;
+  --fs-kpi-lg: 50px;
+  --fs-chart: 13px;
+
+  --control-h: 36px;
+
+  /* Botão secundário (v6): fundo cinza claro, sem contorno */
+  --secondary-bg: #E8E8E8;
+  --secondary-bg-hover: #D1D1D1;
+  --secondary-fg: #393939;
+  --shadow-pop: 0 2px 6px rgba(0, 0, 0, .2);
+}

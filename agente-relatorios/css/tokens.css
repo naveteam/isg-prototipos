@@ -1,0 +1,62 @@
+/* Tokens do agente de relatórios.
+   Mesma identidade visual do painel BI da PADI (cores, tipografia, estilo flat do Carbon),
+   sem as restrições do Power BI: layout fluido e responsivo, feito inteiramente em código.
+   Regra central herdada: a cor de ação nunca é a cor de dado. */
+:root {
+  /* Layout fluido: margem lateral acompanha a tela; conteúdo limitado em telas muito largas */
+  --gutter: clamp(16px, 2.5vw, 32px);
+  --page-max: 1680px;
+  --gap: 16px;
+
+  /* Ação: tudo o que se clica */
+  --action: #C2006B;
+  --action-hover: #A3005A;
+  --action-soft: #FCE4F1;
+
+  /* Semântica (sempre com ícone, nunca só a cor) */
+  --up: #12805C;
+  --gold: #E8A800; /* estrela de favorito */
+
+  /* Estrutura (cinzas do Carbon) */
+  --bg: #F4F3F7;
+  --surface: #FFFFFF;
+  --border: #E0E0E0;
+  --control-border: #8D8D8D;
+  --text: #1E1A26;
+  --text-2: #525252;
+  --text-3: #6F6F6F;
+
+  /* Cores puras da marca, só na faixa decorativa e no logo */
+  --brand-magenta: #FF00A0;
+  --brand-roxo: #A565ED;
+  --brand-ciano: #5CDDFD;
+  --brand-amarelo: #FEF71C;
+  --brand-menta: #00FFB6;
+
+  /* Tipografia: a mesma do painel BI, com fontes do sistema como reserva */
+  --font: "Segoe UI", Selawik, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace;
+  --fs-xs: 13px;
+  --fs-sm: 14px;
+  --fs-md: 15px;
+  --fs-lg: 18px;
+  --fs-xl: 22px;
+
+  --control-h: 36px;
+
+  /* Botão secundário: fundo cinza claro, sem contorno */
+  --secondary-bg: #E8E8E8;
+  --secondary-bg-hover: #D1D1D1;
+  --secondary-fg: #393939;
+  --shadow-pop: 0 2px 6px rgba(0, 0, 0, .2);
+}
+
+/* Famílias de blocos: cada cláusula do pedido tem uma cor, como as categorias do Blockly.
+   Nenhuma usa o magenta de ação. */
+:root {
+  --fam-oque: #6929C4;     --fam-oque-soft: #F1EAFE;
+  --fam-quem: #007D79;     --fam-quem-soft: #E3F7F6;
+  --fam-quando: #A84F00;   --fam-quando-soft: #FFF0E3;
+  --fam-entrega: #0F5BC4;  --fam-entrega-soft: #E6EFFD;
+  --fam-cruzar: #525252;   --fam-cruzar-soft: #EFEFEF;
+}
