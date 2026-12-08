@@ -33,14 +33,52 @@
 
   function clean(spec) { const s = E.clone(spec); delete s._amb; delete s._ambFoco; delete s._touched; s._assumed = []; return E.normalize(s); }
 
-  /* Confirmação do pedido: tela de processando e entrada na fila */
-  function submit(spec) {
+  /* Título do card. Rascunho incompleto ainda não tem o que medir: usa o primeiro pedido escrito. */
+  function titleOf(r) {
+    if (r.status !== 'rascunho') return E.title(r.spec);
+    const s = r.spec;
+    if (s.medida) return E.title(s).split(' · ').filter(Boolean).join(' · ');
+    const first = ((r.chat || {}).msgs || []).find((m) => m.role === 'user');
+    if (!first) return 'Rascunho sem título';
+    return first.text.length > 70 ? first.text.slice(0, 68).trim() + '…' : first.text;
+  }
+
+  /* Confirmação do pedido: tela de processando e entrada na fila.
+     Vindo de um rascunho, o próprio card do rascunho vira o relatório (não sobra cópia na lista). */
+  function submit(spec, draftId) {
     const now = Date.now();
-    const r = { id: 'r' + now, criadoEm: new Date(now).toISOString(), status: 'processando', fav: false, inicio: now + 2600, duracao: 32000, spec: clean(spec), geradoEm: null };
+    const d = draftId && find(draftId);
+    if (d && d.status === 'rascunho') store.reports.splice(store.reports.indexOf(d), 1);
+    const r = { id: d && d.status === 'rascunho' ? d.id : 'r' + now, criadoEm: new Date(now).toISOString(), status: 'processando', fav: false, inicio: now + 2600, duracao: 32000, spec: clean(spec), geradoEm: null };
     store.reports.unshift(r); save();
     state.modal = { kind: 'proc', step: 0, id: r.id };
     render();
     [700, 1500, 2400].forEach((ms, i) => setTimeout(() => { if (state.modal && state.modal.id === r.id) { state.modal.step = i + 1; render(); } }, ms));
+  }
+
+  /* Abrir um rascunho ou criar a partir de um relatório leva a Novo relatório.
+     Se lá houver um pedido em andamento sem salvar, pergunta antes de substituir. */
+  function openInNovo(kind, id) {
+    const c = state.chat;
+    const same = kind === 'draft' && c && c.draftId === id && !c.sent;
+    if (!same && NOVO.hasUnsaved()) { state.modal = { kind: 'replace', next: { kind, id } }; render(); return; }
+    goNovo(kind, id, same);
+  }
+  function goNovo(kind, id, same) {
+    state.modal = null;
+    if (!same) { if (kind === 'draft') NOVO.resume(find(id)); else NOVO.startFrom(find(id)); }
+    if (location.hash === '#/novo') render(); else location.hash = '#/novo';
+  }
+
+  /* Excluir: rascunho ou relatório pronto. Some da lista e do navegador, sem lixeira. */
+  function removeReport(id) {
+    const r = find(id);
+    const draft = r.status === 'rascunho';
+    store.reports.splice(store.reports.indexOf(r), 1); save();
+    if (state.chat && state.chat.draftId === id) state.chat.draftId = null; // aberto em Novo relatório: o próximo salvamento cria outro
+    state.reps.open = state.reps.open.filter((x) => x !== id);
+    state.modal = null; render();
+    UI.toast(`<b>${draft ? 'Rascunho excluído' : 'Relatório excluído'}</b>${esc(titleOf(r))}`);
   }
 
   function reprocess(id) {
@@ -144,6 +182,25 @@
         <p style="margin-top:8px">Para mudar o pedido, use <b>Criar a partir deste</b>.</p>
       </div><div class="modal-ft"><button class="btn btn-secondary" data-modal="cancel">Cancelar</button><button class="btn btn-primary" data-modal="reproc">Reprocessar${icon('renew')}</button></div></div></div>`;
     }
+    if (m.kind === 'replace') {
+      const verbo = m.next.kind === 'draft' ? 'Abrir este rascunho' : 'Criar a partir deste relatório';
+      return `<div class="overlay ${m.shown ? '' : 'enter'}"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><div class="modal-bd">
+        <h3 id="mt">Substituir o pedido em andamento?</h3>
+        <p>Há um pedido em <b>Novo relatório</b> com mudanças que não foram salvas. ${verbo} tira esse pedido da tela.</p>
+        <p style="margin-top:8px">Salve como rascunho para continuar nele depois.</p>
+      </div><div class="modal-ft"><button class="btn btn-ghost" data-modal="cancel">Cancelar</button><span style="flex:1"></span><button class="btn btn-secondary" data-modal="replace-discard">Descartar e abrir</button><button class="btn btn-primary" data-modal="replace-save">Salvar rascunho e abrir${icon('arrow--right')}</button></div></div></div>`;
+    }
+    if (m.kind === 'del') {
+      const r = find(m.id);
+      const draft = r.status === 'rascunho';
+      const txt = draft ? 'A conversa e os blocos montados até aqui somem. Não dá para desfazer.'
+        : 'O relatório sai de Meus relatórios, com a planilha e a avaliação de qualidade. Não dá para desfazer. Se quiser guardar a planilha, baixe antes.';
+      return `<div class="overlay ${m.shown ? '' : 'enter'}"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><div class="modal-bd">
+        <h3 id="mt">Excluir este ${draft ? 'rascunho' : 'relatório'}?</h3>
+        <p><b>${esc(titleOf(r))}</b></p>
+        <p style="margin-top:8px">${txt}</p>
+      </div><div class="modal-ft"><button class="btn btn-secondary" data-modal="cancel">Cancelar</button>${draft ? '' : `<button class="btn btn-secondary" data-modal="del-dl">Baixar antes${icon('download')}</button>`}<button class="btn btn-danger" data-modal="del">Excluir ${draft ? 'rascunho' : 'relatório'}${icon('trash-can')}</button></div></div></div>`;
+    }
     if (m.kind === 'qual') return PAGES_RENDER.relatorios.qualModal(m);
     return '';
   }
@@ -179,12 +236,16 @@
     const k = b.dataset.modal, m = state.modal;
     if (k === 'cancel') { state.modal = null; render(); }
     if (k === 'reproc') reprocess(m.id);
+    if (k === 'del') removeReport(m.id);
+    if (k === 'del-dl') download(find(m.id));
+    if (k === 'replace-discard') goNovo(m.next.kind, m.next.id);
+    if (k === 'replace-save') { NOVO.saveDraft({ silent: true }); UI.toast('<b>Rascunho salvo</b>O pedido anterior está em Meus relatórios.'); goNovo(m.next.kind, m.next.id); }
     if (k === 'fila') { state.reps.newId = m.id; state.reps.filtro = 'todos'; state.reps.q = ''; state.modal = null; state.chat = NOVO.fresh(); if (location.hash === '#/relatorios') render(); else location.hash = '#/relatorios'; }
     if (k === 'novo') { state.modal = null; state.chat = NOVO.fresh(); render(); }
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.modal && state.modal.kind === 'reproc') { state.modal = null; render(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.modal && ['reproc', 'del', 'replace'].includes(state.modal.kind)) { state.modal = null; render(); } });
   // Esc na avaliação de qualidade fica a cargo da página Meus relatórios (guarda o voto já dado)
 
-  window.APP = { state, store, render, submit, save, find, download };
+  window.APP = { state, store, render, submit, save, find, download, titleOf, openInNovo };
   route();
 })();

@@ -17,6 +17,8 @@
 .btn-ghost { color: var(--action); padding: 0 8px; justify-content: flex-start; gap: 8px; }
 .btn-ghost:hover { background: var(--action-soft); }
 .btn-sm { height: 32px; }
+.btn-danger { background: #DA1E28; color: #fff; }
+.btn-danger:hover { background: #B81921; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; color: var(--text-2); }
 .icon-btn:hover { background: #E8E8E8; color: var(--text); }
 .icon-btn[aria-expanded="true"] { background: #E8E8E8; color: var(--text); }
@@ -338,6 +340,26 @@ a.base-badge:hover { border-color: var(--text-2); background: #fff; }
 .rep-facts dt { color: var(--text-2); }
 .rep-facts dd { margin: 0; }
 .rep-tab-body.swap > * { animation: fadeUp .25s var(--ease-out) both; }
+
+/* ---------- Rascunho ----------
+   Tracejado = ainda não está pronto (mesma linguagem do trecho que falta no resumo).
+   A etiqueta e o ícone de lápis repetem a informação para não depender só da borda. */
+.rep.draft { background: #FAFAFB; border: 1px dashed var(--control-border); cursor: pointer; }
+.rep.draft:hover { border-color: var(--text-2); background: var(--surface); }
+.draft-ic { grid-area: star; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); }
+.draft-ic .icon { width: 20px; height: 20px; }
+.rep.draft .rep-ttl { color: var(--text-2); }
+.draft-empty { margin-top: 6px; font-size: var(--fs-sm); color: var(--text-3); }
+.st-l.draft { color: var(--text-2); }
+.st .progress-seg i { width: 12px; height: 4px; }
+.draft-tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); border: 1px dashed var(--control-border); white-space: nowrap; }
+/* Os dois botões ficam juntos: se faltar largura, descem para a linha de baixo, à direita */
+.bld-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; margin-left: auto; }
+.draft-save { display: inline-flex; align-items: center; gap: 10px; }
+.draft-save .btn-secondary:disabled { cursor: default; }
+.draft-note { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
+.draft-note.ok { color: var(--up); }
+.draft-note.popping .icon { animation: popIn .45s var(--ease-pop) both; }
 
 /* Qualidade do relatório (voto no card) */
 .qual { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 10px; font-size: var(--fs-sm); color: var(--text-2); }
