@@ -14,13 +14,13 @@
 
   function matches(r, q) {
     if (!q) return true;
-    const hay = E.norm([E.title(r.spec), E.sentenceText(r.spec), E.bases(r.spec).map((b) => b.label).join(' ')].join(' '));
+    const hay = E.norm([APP.titleOf(r), E.sentenceText(r.spec), E.bases(r.spec).map((b) => b.label).join(' ')].join(' '));
     return E.norm(q).trim().split(' ').every((w) => hay.includes(w));
   }
   function filtered() {
     const st = R();
     return APP.store.reports.filter((r) => matches(r, st.q) && (
-      st.filtro === 'todos' || (st.filtro === 'fav' && r.fav) || (st.filtro === 'proc' && r.status === 'processando') || (st.filtro === 'ok' && r.status === 'concluido')));
+      st.filtro === 'todos' || (st.filtro === 'fav' && r.fav) || (st.filtro === 'rasc' && r.status === 'rascunho') || (st.filtro === 'proc' && r.status === 'processando') || (st.filtro === 'ok' && r.status === 'concluido')));
   }
 
   function statusHTML(r) {
@@ -127,7 +127,30 @@
       <div class="rep-tab-body ${st.tabAnim === r.id ? 'swap' : ''}" role="tabpanel">${body}</div></div>`;
   }
 
+  /* Card de rascunho: borda tracejada, sem estrela, sem download nem avaliação. Clicar continua a edição. */
+  function draftRowHTML(r, idx) {
+    const st = R();
+    const p = NOVO.progressOf(r.spec);
+    const sub = p.faltam ? `${p.filled} de ${p.req} blocos · falta${p.faltam > 1 ? 'm' : ''} ${p.faltam}` : 'Pronto para gerar';
+    return `<article class="rep draft ${st.newId === r.id ? 'new' : ''}" data-rep="${r.id}" data-resume="${r.id}" style="--i:${idx || 0}">
+      <div class="rep-row">
+        <span class="draft-ic" aria-hidden="true">${icon('edit')}</span>
+        <div class="rep-main"><div class="rep-ttl">${esc(APP.titleOf(r))}</div>
+          ${r.spec.medida ? UI.badgesHTML(r.spec, { label: false }) : '<p class="draft-empty">O agente ainda não sabe o que medir. Continue a conversa para montar os blocos.</p>'}</div>
+        <div class="when"><b>${UI.fmtDate(r.editadoEm)}</b>Editado às ${UI.fmtTime(r.editadoEm)}</div>
+        <div class="st"><span class="st-l draft">${icon('edit')}Rascunho</span>
+          <span class="progress-seg" aria-hidden="true">${Array.from({ length: p.req }, (_, i) => `<i class="${i < p.filled ? 'on' : ''}"></i>`).join('')}</span>
+          <span class="st-sub">${sub}</span></div>
+        <div class="rep-act">
+          <button class="btn btn-secondary btn-sm" data-resume="${r.id}">Continuar${icon('arrow--right')}</button>
+          <button class="icon-btn" data-del="${r.id}" title="Excluir rascunho" aria-label="Excluir rascunho">${icon('trash-can')}</button>
+        </div>
+      </div>
+    </article>`;
+  }
+
   function rowHTML(r, idx) {
+    if (r.status === 'rascunho') return draftRowHTML(r, idx);
     const st = R();
     const open = st.open.includes(r.id);
     const proc = r.status === 'processando';
@@ -144,6 +167,7 @@
           <button class="icon-btn" data-reproc="${r.id}" ${proc ? 'disabled style="opacity:.4;cursor:not-allowed"' : ''} title="Reprocessar com os dados mais recentes" aria-label="Reprocessar">${icon('renew')}</button>
           <button class="icon-btn" data-from="${r.id}" title="Criar um novo a partir deste" aria-label="Criar um novo a partir deste">${icon('copy')}</button>
           <button class="icon-btn" data-open="${r.id}" aria-expanded="${open}" title="${open ? 'Fechar detalhes' : 'Ver detalhes'}" aria-label="${open ? 'Fechar detalhes' : 'Ver detalhes'}">${icon(open ? 'view--off' : 'view')}</button>
+          <button class="icon-btn" data-del="${r.id}" ${proc ? 'disabled style="opacity:.4;cursor:not-allowed" title="Espere terminar de gerar para excluir"' : 'title="Excluir relatório"'} aria-label="Excluir relatório">${icon('trash-can')}</button>
         </div>
       </div>
       ${open ? detailHTML(r) : ''}
@@ -154,6 +178,7 @@
     const list = filtered();
     if (!list.length) {
       const st = R();
+      if (st.filtro === 'rasc' && !st.q) return `<div class="empty-state">${icon('edit', 'icon-24')}<h3>Nenhum rascunho</h3><p>Em Novo relatório, use <b>Salvar rascunho</b> para guardar um pedido e continuar depois.</p></div>`;
       return `<div class="empty-state">${icon('search', 'icon-24')}<h3>Nenhum relatório encontrado</h3><p>${st.q ? `Nada com “${esc(st.q)}”. ` : ''}Tente outro termo ou limpe os filtros.</p></div>`;
     }
     return list.map((r, i) => rowHTML(r, i)).join('');
@@ -161,12 +186,13 @@
 
   function render() {
     const st = R(), all = APP.store.reports;
-    const n = { todos: all.length, fav: all.filter((r) => r.fav).length, proc: all.filter((r) => r.status === 'processando').length, ok: all.filter((r) => r.status === 'concluido').length };
-    const f = [['todos', 'Todos'], ['fav', 'Favoritos'], ['proc', 'Em processamento'], ['ok', 'Concluídos']];
-    return `<div class="page-q"><h1>Meus relatórios</h1><p>Pedidos feitos ao agente, do mais recente ao mais antigo.</p></div>
+    const n = { todos: all.length, fav: all.filter((r) => r.fav).length, rasc: all.filter((r) => r.status === 'rascunho').length, proc: all.filter((r) => r.status === 'processando').length, ok: all.filter((r) => r.status === 'concluido').length };
+    const f = [['todos', 'Todos'], ['fav', 'Favoritos'], ['rasc', 'Rascunhos'], ['proc', 'Em processamento'], ['ok', 'Concluídos']];
+    const ic = { fav: 'star--filled', rasc: 'edit' };
+    return `<div class="page-q"><h1>Meus relatórios</h1><p>Pedidos feitos ao agente e rascunhos, do mais recente ao mais antigo.</p></div>
       <div class="toolbar">
         <label class="search">${icon('search')}<input id="rep-q" type="search" value="${esc(st.q)}" placeholder="Buscar por tema, rede, ano ou base. Ex.: NPS SP" aria-label="Buscar relatórios"></label>
-        <div class="switch" role="group" aria-label="Filtrar">${f.map(([k, l]) => `<button data-rfilter="${k}" aria-pressed="${st.filtro === k}">${k === 'fav' ? icon('star--filled') + ' ' : ''}${l}<span class="cnt">${n[k]}</span></button>`).join('')}</div>
+        <div class="switch" role="group" aria-label="Filtrar">${f.map(([k, l]) => `<button data-rfilter="${k}" aria-pressed="${st.filtro === k}">${ic[k] ? icon(ic[k]) + ' ' : ''}${l}<span class="cnt">${n[k]}</span></button>`).join('')}</div>
       </div>
       <div class="rep-list ${APP.state.routeAnim ? 'stagger' : ''}" id="rep-list">${listHTML()}</div>`;
   }
@@ -223,7 +249,11 @@
     const rp = t.closest('[data-reproc]');
     if (rp && !rp.disabled) { APP.state.modal = { kind: 'reproc', id: rp.dataset.reproc }; APP.render(); return; }
     const fr = t.closest('[data-from]');
-    if (fr) { NOVO.startFrom(APP.find(fr.dataset.from)); location.hash = '#/novo'; }
+    if (fr) { APP.openInNovo('from', fr.dataset.from); return; }
+    const del = t.closest('[data-del]');
+    if (del && !del.disabled) { APP.state.modal = { kind: 'del', id: del.dataset.del }; APP.render(); return; }
+    const rs = t.closest('[data-resume]');
+    if (rs) APP.openInNovo('draft', rs.dataset.resume);
   });
 
   window.PAGES_RENDER = window.PAGES_RENDER || {};

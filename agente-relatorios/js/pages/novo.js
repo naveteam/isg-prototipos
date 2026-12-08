@@ -149,7 +149,60 @@
     if (last) last.sent = true;
     c.msgs.forEach((m) => { if (m.kind === 'summary' && m !== last) m.old = true; });
     c.msgs.push({ id: nid(), role: 'sys', kind: 'text', html: `${icon('checkmark--filled')}Pedido enviado para a fila de processamento` });
-    APP.submit(E.clone(c.spec));
+    c.sent = true;
+    APP.submit(E.clone(c.spec), c.draftId); // rascunho confirmado vira o próprio relatório
+  }
+
+  /* ---------- Rascunho: guarda os blocos e a conversa para continuar depois ---------- */
+  /* Andamento do pedido: quantos blocos obrigatórios já têm valor e quantas dúvidas faltam */
+  function progressOf(s) {
+    const qs = E.questions(s);
+    const req = E.SLOTS.filter((sl) => sl.req && E.visible(s, sl) && sl.def === undefined);
+    const filled = req.filter((sl) => E.has(s, sl.key) && !(sl.key === 'ufs' && s._amb.includes('sp')) && !(sl.key === 'medida' && s._amb.includes('detrator'))).length;
+    return { req: req.length, filled, faltam: qs.length };
+  }
+  const sig = (c) => JSON.stringify(c.spec) + '|' + c.msgs.length;
+  const isDraft = (c) => { const r = c.draftId && APP.find(c.draftId); return !!(r && r.status === 'rascunho'); };
+  const dirty = (c) => !isDraft(c) || sig(c) !== c.savedSig;
+  /* Há trabalho em Novo relatório que se perderia ao abrir outro pedido */
+  function hasUnsaved() { const c = APP.state.chat; return !!(c && c.builderOn && !c.sent && dirty(c)); }
+
+  function saveDraft(opts) {
+    const c = C();
+    if (c.busy || !c.builderOn) return;
+    const now = new Date().toISOString();
+    const chat = { msgs: E.clone(c.msgs), sumV: c.sumV, askN: c.askN, from: c.from };
+    let r = isDraft(c) ? APP.find(c.draftId) : null;
+    if (r) {
+      Object.assign(r, { spec: E.clone(c.spec), chat, editadoEm: now });
+      APP.store.reports.splice(APP.store.reports.indexOf(r), 1); // editado agora: sobe para o topo da lista
+    } else {
+      r = { id: 'd' + Date.now(), status: 'rascunho', fav: false, criadoEm: now, editadoEm: now, geradoEm: null, spec: E.clone(c.spec), chat };
+      c.draftId = r.id;
+    }
+    APP.store.reports.unshift(r);
+    APP.save();
+    c.savedSig = sig(c); c.savedAt = now; c.savedPop = Date.now();
+    if (!(opts && opts.silent)) {
+      UI.toast('<b>Rascunho salvo</b>Fica em Meus relatórios para você continuar de onde parou.', { label: 'Ver', fn: () => { APP.state.reps.filtro = 'rasc'; location.hash = '#/relatorios'; } });
+      APP.render();
+    }
+  }
+
+  /* Abrir um rascunho de Meus relatórios: volta a conversa e os blocos como estavam */
+  function resume(rep) {
+    const c = fresh();
+    const ch = rep.chat || {};
+    c.spec = E.normalize(E.clone(rep.spec));
+    c.msgs = E.clone(ch.msgs || []);
+    c.msgs.forEach((m) => { m.seen = true; m.justDone = false; m.picking = false; });
+    Object.assign(c, { sumV: ch.sumV || 0, askN: ch.askN || 0, from: ch.from || null, started: true, builderOn: true, enter: true, heroAnim: false, draftId: rep.id });
+    seq = Math.max(seq, ...c.msgs.map((m) => Number(String(m.id).slice(1)) || 0));
+    const p = progressOf(c.spec);
+    const falta = pendingAsk(c) ? 'responda a dúvida acima para seguir' : p.faltam ? `falta${p.faltam > 1 ? 'm' : ''} ${p.faltam} ${p.faltam > 1 ? 'dúvidas' : 'dúvida'}` : 'o pedido está pronto para gerar';
+    c.msgs.push({ id: nid(), role: 'sys', kind: 'text', html: `${icon('edit')}Rascunho retomado, salvo em ${UI.fmtDate(rep.editadoEm)} às ${UI.fmtTime(rep.editadoEm)}: ${falta}` });
+    c.savedSig = sig(c); c.savedAt = rep.editadoEm;
+    APP.state.chat = c;
   }
 
   /* Abrir um relatório existente como ponto de partida */
@@ -258,23 +311,30 @@
     return UI.blocksHTML(s, { flash: c.flash });
   }
 
+  /* Salvar rascunho: ativo mesmo com blocos incompletos; depois de salvo mostra a hora até haver mudança */
+  function draftBtnHTML(c) {
+    const saved = isDraft(c) && !dirty(c);
+    const pop = saved && Date.now() - (c.savedPop || 0) < 1500;
+    const note = saved ? `<span class="draft-note ok ${pop ? 'popping' : ''}">${icon('checkmark')}Salvo às ${UI.fmtTime(c.savedAt)}</span>`
+      : isDraft(c) ? `<span class="draft-note">Alterações não salvas</span>` : '';
+    return `<span class="draft-save">${note}<button class="btn btn-secondary" data-act="save-draft" ${saved || c.busy ? 'disabled' : ''} title="${saved ? 'Nada mudou desde o último salvamento' : 'Guarda o pedido em Meus relatórios para continuar depois'}">Salvar rascunho${icon('edit')}</button></span>`;
+  }
+
   function footerHTML(c) {
     const s = c.spec;
-    const qs = E.questions(s);
-    const req = E.SLOTS.filter((sl) => sl.req && E.visible(s, sl) && sl.def === undefined);
-    const filled = req.filter((sl) => E.has(s, sl.key) && !(sl.key === 'ufs' && s._amb.includes('sp')) && !(sl.key === 'medida' && s._amb.includes('detrator'))).length;
-    if (!qs.length) {
+    const { req, filled, faltam } = progressOf(s);
+    if (!faltam) {
       const col = E.columns(E.applyDefaults(E.clone(s)));
       if (!c.wasReady) c.readyAt = Date.now();
       c.wasReady = true;
       const pop = Date.now() - (c.readyAt || 0) < 2200; // o destaque sobrevive aos redesenhos dos próximos 2 s
       return `<div class="bld-status ok ${pop ? 'popping' : ''}">${icon('checkmark--filled', 'icon-20')}<span><b>Pronto para gerar</b> · ≈ ${E.nf0.format(col.rows)} linhas</span></div><span class="spacer"></span>
-        <button class="btn btn-primary ${pop ? 'ready' : ''}" data-act="confirm">Confirmar e gerar${icon('arrow--right')}</button>`;
+        <span class="bld-actions">${draftBtnHTML(c)}<button class="btn btn-primary ${pop ? 'ready' : ''}" data-act="confirm">Confirmar e gerar${icon('arrow--right')}</button></span>`;
     }
     c.wasReady = false;
-    return `<div class="bld-status"><span class="progress-seg" aria-hidden="true" title="${filled} de ${req.length}">${req.map((_, i) => `<i class="${i < filled ? 'on' : ''}"></i>`).join('')}</span>
-      <span>${filled} de ${req.length} blocos · <b>falta${qs.length > 1 ? 'm' : ''} ${qs.length}</b></span></div><span class="spacer"></span>
-      <button class="btn btn-primary" disabled title="Complete os blocos para gerar">Confirmar e gerar${icon('arrow--right')}</button>`;
+    return `<div class="bld-status"><span class="progress-seg" aria-hidden="true" title="${filled} de ${req}">${Array.from({ length: req }, (_, i) => `<i class="${i < filled ? 'on' : ''}"></i>`).join('')}</span>
+      <span>${filled} de ${req} blocos · <b>falta${faltam > 1 ? 'm' : ''} ${faltam}</b></span></div><span class="spacer"></span>
+      <span class="bld-actions">${draftBtnHTML(c)}<button class="btn btn-primary" disabled title="Complete os blocos para gerar">Confirmar e gerar${icon('arrow--right')}</button></span>`;
   }
 
   function popHTML(c) {
@@ -303,7 +363,7 @@
       `<button data-view="${id}" aria-pressed="${view === id}">${icon(ic)}${nome}${id === 'bld' && c.flash.length && view !== 'bld' ? '<span class="ws-dot" aria-label="atualizado"></span>' : ''}</button>`).join('')}</div>` : '';
     return `${sw}<div class="workspace ${c.builderOn ? 'v-' + view : 'solo'}" id="workspace" style="${c.builderOn ? splitStyle() : ''}">
       <section class="card chat" aria-label="Conversa com o agente">
-        <div class="panel-hd"><span class="ttl">${icon('chat')}Conversa</span>${c.from ? `<span class="muted" style="font-size:var(--fs-sm)">a partir de ${esc(c.from.title)}</span>` : ''}<span class="spacer"></span>
+        <div class="panel-hd"><span class="ttl">${icon('chat')}Conversa</span>${isDraft(c) ? `<span class="draft-tag">${icon('edit')}Editando rascunho</span>` : ''}${c.from ? `<span class="muted" style="font-size:var(--fs-sm)">a partir de ${esc(c.from.title)}</span>` : ''}<span class="spacer"></span>
           <button class="btn btn-ghost btn-sm" data-act="reset">Novo pedido${icon('add')}</button></div>
         <div class="chat-log" id="chat-log">${c.msgs.map((m) => msgHTML(m, c)).join('')}
           ${c.busy ? `<div class="msg agent thinking-row"><span class="av live">${icon('ai-generate')}</span><div class="msg-body"><span class="thinking" role="status"><span class="typing" aria-hidden="true"><i></i><i></i><i></i></span><span class="shimmer" data-think="0">${esc(c.thinking[0] || 'Pensando')}</span></span></div></div>` : ''}</div>
@@ -460,6 +520,7 @@
     if (a === 'send') { userSend(document.getElementById('composer').value); return; }
     if (a === 'reset') { APP.state.chat = fresh(); APP.render(); return; }
     if (a === 'confirm') { confirm(); return; }
+    if (a === 'save-draft') { saveDraft(); return; }
     if (a === 'adjust') { c.tab = 'blocos'; c.view = 'bld'; c.flash = E.SLOTS.map((x) => x.key); APP.render(); return; }
     if (a === 'change') { const ta = document.getElementById('composer'); ta.placeholder = 'Diga o que mudar. Ex.: troca para 2023 e 2025; inclui a equipe gestora; por regional'; ta.focus(); return; }
     if (a === 'ask-ok') { const m = c.msgs.find((x) => x.id === act.dataset.msg); if (m && m.sel.length) answerAsk(m, m.sel); return; }
@@ -540,5 +601,5 @@
 
   window.PAGES_RENDER = window.PAGES_RENDER || {};
   window.PAGES_RENDER.novo = { render, before, after };
-  window.NOVO = { userSend, startFrom, fresh, slug };
+  window.NOVO = { userSend, startFrom, fresh, slug, saveDraft, resume, hasUnsaved, progressOf };
 })();
