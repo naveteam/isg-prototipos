@@ -7,7 +7,7 @@
     { id: 'relatorios', nome: 'Meus relatórios', curto: 'Relatórios', ic: 'document' },
     { id: 'bases', nome: 'Bases disponíveis', curto: 'Bases', ic: 'data--base' },
   ];
-  const KEY = 'agente-relatorios-v2'; // v2: sem versões por relatório e com avaliação de qualidade
+  const KEY = 'agente-relatorios-v2b'; // v2b: cada relatório guarda `versoes` (a chave antiga não tinha); quem tinha dados antigos recomeça da fila inicial
 
   /* ---------- Fila de relatórios (fica no navegador para a demo sobreviver a um recarregar) ---------- */
   function seed() {
@@ -20,9 +20,45 @@
     try { localStorage.removeItem(KEY); } catch (e) { /* sem storage */ }
     history.replaceState(null, '', location.pathname + location.hash);
   }
+  /* ---------- Versões do relatório (B1) e data das bases (B3) ----------
+     SIMULAÇÃO FICTÍCIA: guardar versões, a data de cada base e detectar "dados mais novos" depende de confirmação do time técnico.
+     r.versoes = [{ n, geradoEm, pedidoPor, bases: [{ id, nome, atualizada }], linhas, auditavel }]; a atual é a última. */
+  const brDate = (s) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s || ''); return m ? new Date(+m[3], +m[2] - 1, +m[1]).getTime() : 0; };
+  const baseAtual = (id) => (DATA.BASES.find((b) => b.id === id) || {}).atualizada || '';
+  function snapBases(spec, datas) {
+    return E.bases(spec).map((b) => ({ id: b.id, nome: b.label, atualizada: (datas && datas[b.id]) || baseAtual(b.id) }));
+  }
+  function novaVersao(r, n, geradoEm, datas) {
+    return { n, geradoEm, pedidoPor: DATA.usuario.nome, bases: snapBases(r.spec, datas), linhas: E.columns(r.spec).rows, auditavel: !!r.spec.auditavel };
+  }
+  /* Migração ao carregar: relatório pronto sem `versoes` ganha a V1 derivada dos campos atuais; versões do SEED (com `datas`) viram o formato final */
+  function ensureVersoes(r) {
+    if (r.status === 'rascunho') return;
+    r.versoes = r.versoes || [];
+    if (!r.versoes.length && r.geradoEm) r.versoes.push({ n: 1, geradoEm: r.geradoEm });
+    r.versoes = r.versoes.map((v) => (v.bases && v.linhas != null ? v : Object.assign(novaVersao(r, v.n, v.geradoEm, v.datas), { pedidoPor: v.pedidoPor || DATA.usuario.nome })));
+  }
+  const ultima = (r) => (r.versoes || [])[(r.versoes || []).length - 1] || null;
+  /* Bases que mudaram depois da geração da versão atual: [{ nome, em }] */
+  function basesNovas(r) {
+    const v = ultima(r), out = [], vistos = {};
+    if (!v || r.status === 'rascunho') return out;
+    v.bases.forEach((b) => {
+      const cur = baseAtual(b.id);
+      if (!vistos[b.id] && cur && brDate(cur) > brDate(b.atualizada)) { vistos[b.id] = 1; out.push({ nome: b.nome, em: cur }); }
+    });
+    return out;
+  }
+  function addVersao(r) {
+    r.versoes = r.versoes || [];
+    const now = new Date().toISOString();
+    r.versoes.push(novaVersao(r, r.versoes.length + 1, now));
+    r.geradoEm = now;
+  }
+
   function load() { try { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
   const store = { reports: ((load() || {}).reports) || seed() };
-  store.reports.forEach((r) => E.normalize(r.spec));
+  store.reports.forEach((r) => { E.normalize(r.spec); ensureVersoes(r); });
   function save() { try { localStorage.setItem(KEY, JSON.stringify({ reports: store.reports })); } catch (e) { /* sem storage */ } }
   const find = (id) => store.reports.find((r) => r.id === id);
 
@@ -49,20 +85,33 @@
     const now = Date.now();
     const d = draftId && find(draftId);
     if (d && d.status === 'rascunho') store.reports.splice(store.reports.indexOf(d), 1);
-    const r = { id: d && d.status === 'rascunho' ? d.id : 'r' + now, criadoEm: new Date(now).toISOString(), status: 'processando', fav: false, inicio: now + 2600, duracao: 32000, spec: clean(spec), geradoEm: null };
+    const r = { id: d && d.status === 'rascunho' ? d.id : 'r' + now, criadoEm: new Date(now).toISOString(), status: 'processando', fav: false, inicio: now + 2600, duracao: 32000, spec: clean(spec), geradoEm: null, versoes: [] };
     store.reports.unshift(r); save();
     state.modal = { kind: 'proc', step: 0, id: r.id };
     render();
     [700, 1500, 2400].forEach((ms, i) => setTimeout(() => { if (state.modal && state.modal.id === r.id) { state.modal.step = i + 1; render(); } }, ms));
   }
 
+  /* Aviso de que o pedido que estava em andamento ficou guardado, com atalho para o card dele */
+  function toastSaved(id) {
+    UI.toast('<b>Seu pedido anterior foi salvo como rascunho em Meus relatórios</b>', { label: 'Ver', fn: () => verRascunho(id) });
+  }
+  /* "Ver": Meus relatórios com tudo à mostra, rolando até o card e destacando-o */
+  function verRascunho(id) {
+    const st = state.reps;
+    st.filtro = 'todos'; st.q = ''; st.newId = id; st.scrollTo = id;
+    if (location.hash === '#/relatorios') render(); else location.hash = '#/relatorios';
+  }
+
   /* Abrir um rascunho ou criar a partir de um relatório leva a Novo relatório.
-     Se lá houver um pedido em andamento sem salvar, pergunta antes de substituir. */
+     O pedido em andamento já fica salvo sozinho: troca direto e avisa. */
   function openInNovo(kind, id) {
     const c = state.chat;
     const same = kind === 'draft' && c && c.draftId === id && !c.sent;
-    if (!same && NOVO.hasUnsaved()) { state.modal = { kind: 'replace', next: { kind, id } }; render(); return; }
+    let savedId = null;
+    if (!same && NOVO.hasInProgress() && NOVO.flushDraft()) savedId = c.draftId;
     goNovo(kind, id, same);
+    if (savedId) toastSaved(savedId);
   }
   function goNovo(kind, id, same) {
     state.modal = null;
@@ -70,12 +119,28 @@
     if (location.hash === '#/novo') render(); else location.hash = '#/novo';
   }
 
+  /* Clicar na aba "Novo relatório" estando nela: começa um pedido novo.
+     O que estava em andamento já está salvo como rascunho; vindo de outra tela, o hash muda e nada é zerado. */
+  document.addEventListener('click', (e) => {
+    const tab = e.target.closest && e.target.closest('.hdr-nav a.tab[href="#/novo"]');
+    if (!tab || state.page !== 'novo' || state.modal) return;
+    e.preventDefault();
+    const c = state.chat;
+    if (!c || !c.msgs.length) return;
+    const emAndamento = c.builderOn && !c.sent;
+    const id = emAndamento && NOVO.flushDraft() ? c.draftId : null;
+    state.chat = NOVO.fresh();
+    render();
+    window.scrollTo(0, 0);
+    if (id) toastSaved(id);
+  });
+
   /* Excluir: rascunho ou relatório pronto. Some da lista e do navegador, sem lixeira. */
   function removeReport(id) {
     const r = find(id);
     const draft = r.status === 'rascunho';
     store.reports.splice(store.reports.indexOf(r), 1); save();
-    if (state.chat && state.chat.draftId === id) state.chat.draftId = null; // aberto em Novo relatório: o próximo salvamento cria outro
+    NOVO.forgetDraft(id); // aberto em Novo relatório: não recria o rascunho excluído até o pedido mudar
     state.reps.open = state.reps.open.filter((x) => x !== id);
     state.modal = null; render();
     UI.toast(`<b>${draft ? 'Rascunho excluído' : 'Relatório excluído'}</b>${esc(titleOf(r))}`);
@@ -83,9 +148,9 @@
 
   function reprocess(id) {
     const r = find(id);
-    r.status = 'processando'; r.inicio = Date.now(); r.duracao = 22000; r.desatualizado = false; delete r.qualidade; // planilha nova, avaliação nova
+    r.status = 'processando'; r.inicio = Date.now(); r.duracao = 22000; delete r.qualidade; // ao terminar entra a próxima versão; a anterior continua guardada
     save(); state.modal = null; state.reps.newId = null; render();
-    UI.toast(`<b>Reprocessando</b>${esc(E.title(r.spec))}`);
+    UI.toast(`<b>Gerando uma nova versão</b>${esc(E.title(r.spec))}`);
   }
 
   /* Avança a fila a cada meio segundo */
@@ -94,7 +159,7 @@
     store.reports.forEach((r) => {
       if (r.status !== 'processando' || Date.now() < r.inicio + r.duracao) return;
       r.status = 'concluido'; r._just = true; setTimeout(() => { delete r._just; }, 2500);
-      r.geradoEm = new Date().toISOString();
+      addVersao(r);
       done.push(r);
     });
     if (done.length) {
@@ -107,24 +172,51 @@
     if (state.page === 'relatorios') PAGES_RENDER.relatorios.tick();
   }, 500);
 
-  /* Download: planilha fictícia em CSV (abre no Excel), com a frase do pedido no topo */
-  function download(r) {
-    const s = r.spec;
-    const col = E.columns(s);
-    const sheet = col.sheets[0];
-    const q = (x) => `"${String(x).replace(/"/g, '""')}"`;
-    const lines = [
-      ['Relatório', E.title(s)], ['Pedido', E.sentenceText(s)], ['Bases', E.bases(s).map((b) => b.label).join(' | ')],
-      ['Gerado em', UI.fmtDate(r.geradoEm) + ' ' + UI.fmtTime(r.geradoEm)], ['Observação', 'Protótipo: dados fictícios'], [],
-      sheet.cols,
-      ...E.sampleRows(s, sheet, 25, r.id + r.geradoEm),
-    ].map((row) => row.map(q).join(';'));
-    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  /* Download: planilha Excel 2003 XML (.xls) com várias abas, montada em js/xls.js. `n` escolhe a versão; sem ele, a atual. */
+  function gerarArquivo(r, n) {
+    const v = n ? (r.versoes || []).find((x) => x.n === Number(n)) : ultima(r);
+    // SIMULAÇÃO DO ERRO (C3): ?falha-download na URL (busca ou hash) faz a geração lançar exceção
+    if (/falha-download/.test(location.search + location.hash)) throw new Error('falha simulada');
+    const blob = new Blob([XLS.workbookXML(r, v)], { type: 'application/vnd.ms-excel' });
+    const nome = XLS.fileName(r, v);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${NOVO.slug(E.title(s))}.csv`;
+    a.download = nome;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    return nome;
+  }
+  /* Download com retorno (C3): o botão mostra "Preparando..." por cerca de 1 s (simulação), depois baixa e avisa.
+     btn é opcional (toast e modal chamam sem botão). Cliques repetidos no mesmo arquivo são ignorados enquanto prepara. */
+  const baixando = new Set();
+  function download(r, n, btn) {
+    const chave = r.id + ':' + (n || 'atual');
+    if (baixando.has(chave) || (btn && btn.disabled)) return;
+    baixando.add(chave);
+    let volta = null;
+    if (btn) {
+      const orig = { html: btn.innerHTML, title: btn.getAttribute('title'), aria: btn.getAttribute('aria-label') };
+      const soIcone = btn.classList.contains('icon-btn');
+      btn.disabled = true;
+      btn.innerHTML = soIcone ? '<span class="spin"></span>' : '<span class="spin"></span>Preparando...';
+      btn.setAttribute('title', 'Preparando...'); btn.setAttribute('aria-label', 'Preparando...');
+      volta = () => {
+        if (!btn.isConnected) return; // a tela foi redesenhada: o botão novo já nasce normal
+        btn.disabled = false; btn.innerHTML = orig.html;
+        if (orig.title != null) btn.setAttribute('title', orig.title); else btn.removeAttribute('title');
+        if (orig.aria != null) btn.setAttribute('aria-label', orig.aria); else btn.removeAttribute('aria-label');
+      };
+    }
+    setTimeout(() => {
+      baixando.delete(chave);
+      try {
+        const nome = gerarArquivo(r, n);
+        UI.toast(`<b>Download iniciado: ${esc(nome)}</b>`);
+      } catch (err) {
+        UI.toast('<b>Não foi possível baixar.</b>Tente de novo.', { label: 'Tentar de novo', fn: () => download(r, n, btn && btn.isConnected ? btn : null) }, { erro: true });
+      }
+      if (volta) volta();
+    }, 800 + Math.round(Math.random() * 400));
   }
 
   /* ---------- Moldura ---------- */
@@ -144,13 +236,11 @@
       <div class="brand-stripe" aria-hidden="true"><span style="background:var(--brand-magenta)"></span><span style="background:var(--brand-roxo)"></span><span style="background:var(--brand-ciano)"></span><span style="background:var(--brand-amarelo)"></span><span style="background:var(--brand-menta)"></span></div>
       <div class="hdr-main">
         <div class="logo" aria-label="ISG">ISG</div>
-        <div class="hdr-titles">
-          <div class="hdr-title">Relatórios sob medida</div>
-          <div class="hdr-sub">${icon('ai-generate')}<span>Assistente para pedir extrações e cruzamentos dos dados da PADI</span></div>
-        </div>
-        <div class="user-chip"><span class="av">${icon('user--profile')}</span><span><b>${esc(DATA.usuario.nome)}</b>${esc(DATA.usuario.area)} · ISG</span></div>
+        <div class="hdr-title">Relatórios sob medida</div>
+        <nav class="hdr-nav" aria-label="Seções">${navHTML()}</nav>
+        <span class="proto-tag">Protótipo · dados fictícios</span>
+        <div class="user-chip" title="${esc(DATA.usuario.nome)} · ${esc(DATA.usuario.area)} · ISG"><span class="av">${icon('user--profile')}</span><span>${esc(DATA.usuario.nome)}</span></div>
       </div>
-      <nav class="hdr-nav" aria-label="Seções">${navHTML()}</nav>
     </header>`;
   }
 
@@ -178,17 +268,9 @@
       return `<div class="overlay ${m.shown ? '' : 'enter'}"><div class="modal ${m.kind === 'proc' && m.step >= 3 ? 'swap' : ''}" role="dialog" aria-modal="true" aria-labelledby="mt"><div class="modal-bd">
         <h3 id="mt">Reprocessar este relatório?</h3>
         <p><b>${esc(E.title(r.spec))}</b></p>
-        <p style="margin-top:8px">Roda o mesmo pedido com os dados mais recentes das bases. A planilha nova <b>substitui a atual</b>; se quiser guardar a de hoje, baixe antes.</p>
-        <p style="margin-top:8px">Para mudar o pedido, use <b>Criar a partir deste</b>.</p>
+        <p style="margin-top:8px">Vou gerar uma <b>nova versão</b> com os dados de hoje. A versão atual continua guardada e o pedido não muda.</p>
+        <p style="margin-top:8px">Para mudar o pedido, use “Criar um novo a partir deste”.</p>
       </div><div class="modal-ft"><button class="btn btn-secondary" data-modal="cancel">Cancelar</button><button class="btn btn-primary" data-modal="reproc">Reprocessar${icon('renew')}</button></div></div></div>`;
-    }
-    if (m.kind === 'replace') {
-      const verbo = m.next.kind === 'draft' ? 'Abrir este rascunho' : 'Criar a partir deste relatório';
-      return `<div class="overlay ${m.shown ? '' : 'enter'}"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><div class="modal-bd">
-        <h3 id="mt">Substituir o pedido em andamento?</h3>
-        <p>Há um pedido em <b>Novo relatório</b> com mudanças que não foram salvas. ${verbo} tira esse pedido da tela.</p>
-        <p style="margin-top:8px">Salve como rascunho para continuar nele depois.</p>
-      </div><div class="modal-ft"><button class="btn btn-ghost" data-modal="cancel">Cancelar</button><span style="flex:1"></span><button class="btn btn-secondary" data-modal="replace-discard">Descartar e abrir</button><button class="btn btn-primary" data-modal="replace-save">Salvar rascunho e abrir${icon('arrow--right')}</button></div></div></div>`;
     }
     if (m.kind === 'del') {
       const r = find(m.id);
@@ -202,6 +284,7 @@
       </div><div class="modal-ft"><button class="btn btn-secondary" data-modal="cancel">Cancelar</button>${draft ? '' : `<button class="btn btn-secondary" data-modal="del-dl">Baixar antes${icon('download')}</button>`}<button class="btn btn-danger" data-modal="del">Excluir ${draft ? 'rascunho' : 'relatório'}${icon('trash-can')}</button></div></div></div>`;
     }
     if (m.kind === 'qual') return PAGES_RENDER.relatorios.qualModal(m);
+    if (m.kind === 'base') return PAGES_RENDER.bases.sugestaoModal(m);
     return '';
   }
 
@@ -238,14 +321,12 @@
     if (k === 'reproc') reprocess(m.id);
     if (k === 'del') removeReport(m.id);
     if (k === 'del-dl') download(find(m.id));
-    if (k === 'replace-discard') goNovo(m.next.kind, m.next.id);
-    if (k === 'replace-save') { NOVO.saveDraft({ silent: true }); UI.toast('<b>Rascunho salvo</b>O pedido anterior está em Meus relatórios.'); goNovo(m.next.kind, m.next.id); }
     if (k === 'fila') { state.reps.newId = m.id; state.reps.filtro = 'todos'; state.reps.q = ''; state.modal = null; state.chat = NOVO.fresh(); if (location.hash === '#/relatorios') render(); else location.hash = '#/relatorios'; }
     if (k === 'novo') { state.modal = null; state.chat = NOVO.fresh(); render(); }
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.modal && ['reproc', 'del', 'replace'].includes(state.modal.kind)) { state.modal = null; render(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.modal && ['reproc', 'del'].includes(state.modal.kind)) { state.modal = null; render(); } });
   // Esc na avaliação de qualidade fica a cargo da página Meus relatórios (guarda o voto já dado)
 
-  window.APP = { state, store, render, submit, save, find, download, titleOf, openInNovo };
+  window.APP = { state, store, render, submit, save, find, download, titleOf, openInNovo, ultima, basesNovas };
   route();
 })();
