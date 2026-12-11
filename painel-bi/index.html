@@ -312,14 +312,14 @@
 
 </style>
 </head>
-<body class="notes">
+<body>
 
 <div class="demo-bar" role="note">
   <strong>Protótipo navegável</strong>
   <span>Simulação descartável · BI v2 no Metabase · dados fictícios · tela de 1366 px</span>
   <span class="spacer"></span>
   <span class="lvl">Ver como <span id="niveis"></span></span>
-  <button class="demo-toggle" id="notas" aria-pressed="true"></button>
+  <button class="demo-toggle" id="notas" aria-pressed="false"></button>
 </div>
 
 <div class="stage"><div class="canvas" id="canvas">
@@ -538,7 +538,7 @@ const ABAS = [
   { id: 'sobre', nome: 'Sobre os dados', h1: 'Sobre os dados', p: 'Como ler cada aba, como as notas são calculadas e o que significa cada termo.', site: true },
 ];
 const st = {
-  nivel: 'regional', aba: 'visao', notas: true, pins: true,
+  nivel: 'regional', aba: 'visao', notas: false, pins: true, // anotações ocultas por padrão (pedido de 11/12)
   p: { ano: '2025', etapa: 'EF2 Integral', pub: 'Estudantes', modalidade: null, regional: null, municipio: null, escola: null,
        eixo: 'Condição de Operação', comp: null, serie: null,
        cEixo: null, cValor: 'Nota', cBusca: null, cLado: ['EE Integral Exemplo 12', 'EE Integral Exemplo 31'],
