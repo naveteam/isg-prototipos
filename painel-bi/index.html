@@ -1,33 +1,1421 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PADI · protótipo do painel</title>
-  <link rel="stylesheet" href="css/tokens.css?v=75">
-  <link rel="stylesheet" href="css/base.css?v=75">
-  <link rel="stylesheet" href="css/components.css?v=75">
-</head>
-<body>
-  <div class="demo-bar" role="note">
-    <strong>Protótipo navegável</strong>
-    <span>Painel BI da PADI · proposta de reorganização · dados fictícios · tela de 1366 px</span>
-    <span class="spacer"></span>
-    <button class="demo-toggle" id="toggle-notes" aria-pressed="false"></button>
-  </div>
-  <div class="stage"><div class="canvas" id="canvas"></div></div>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulação BI v2 · Metabase · alta fidelidade</title>
+<link rel="stylesheet" href="css/tokens.css">
+<script src="js/icons.js?v=2"></script>
+<style>
+  :root {
+    /* Site (HTML próprio): tokens do protótipo v1 em css/tokens.css */
+    --site-bg: var(--bg); --site-text: var(--text); --site-text2: var(--text-2); --site-text3: var(--text-3); --site-border: var(--border);
+    /* Metabase gratuito: cores e fonte padrão (a cor de destaque não muda no plano gratuito) */
+    --mb-bg: #F9FBFC; --mb-border: #EEECEC; --mb-dark: #4C5773; --mb-medium: #696E7B; --mb-light: #949AAB;
+    --mb-brand: #509EE3; --mb-brand-soft: #E6F1FC; --mb-grid: #EDF0F3; --mb-up: #84BB4C; --mb-down: #ED6E6E;
+    /* Cores de série, escolhidas por pergunta (gratuito) */
+    --c-nota: #5B2BA8; --c-brasil: #0A7FA6; --c-alta: #12805C; --c-queda: #C8381A; --c-falta: #E3E6EB;
+    --c-det: #C8381A; --c-neu: #C9C5D3; --c-pro: #12805C;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font-family: var(--font); font-size: var(--fs-sm); color: var(--text); background: #D6D4DC; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; cursor: pointer; color: inherit; background: none; border: 0; padding: 0; }
+  a { color: inherit; text-decoration: none; }
+  .icon { width: 16px; height: 16px; fill: currentColor; flex: none; display: inline-block; vertical-align: middle; }
+  .icon-20 { width: 20px; height: 20px; }
 
-  <script src="js/icons.js?v=75"></script>
-  <script src="js/data.js?v=75"></script>
-  <script src="js/tips.js?v=75"></script>
-  <script src="js/ui.js?v=75"></script>
-  <script src="js/pages/p1-visao-geral.js?v=75"></script>
-  <script src="js/pages/p2-eixos.js?v=75"></script>
-  <script src="js/pages/p3-nps.js?v=75"></script>
-  <script src="js/pages/p4-comparar.js?v=75"></script>
-  <script src="js/pages/p5-evolucao.js?v=75"></script>
-  <script src="js/pages/p6-explorar.js?v=75"></script>
-  <script src="js/pages/p7-p8.js?v=75"></script>
-  <script src="js/app.js?v=75"></script>
+  /* ---------- barra do protótipo (fora do canvas, não é produto) ---------- */
+  .demo-bar { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 16px; height: 36px; padding: 0 16px; background: #161616; color: #C6C6C6; font-size: var(--fs-xs); }
+  .demo-bar strong { color: #fff; font-weight: 600; }
+  .demo-bar { overflow: hidden; } .demo-bar, .demo-bar * { white-space: nowrap; } .demo-bar > * { flex: none; }
+  .demo-bar > strong + span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* em notebook estreito, o subtítulo encolhe e não quebra a barra */
+  .demo-bar .spacer { flex: 1; }
+  .demo-bar .lvl { display: inline-flex; align-items: center; gap: 8px; }
+  .demo-bar .lvl span { display: inline-flex; }
+  .demo-bar .lvl button { height: 28px; padding: 0 12px; color: #C6C6C6; border: 1px solid #6F6F6F; margin-left: -1px; }
+  .demo-bar .lvl button[aria-pressed="true"] { background: #fff; color: #161616; border-color: #fff; font-weight: 600; }
+  .demo-toggle { display: inline-flex; align-items: center; gap: 8px; color: #fff; height: 28px; padding: 0 10px; border: 1px solid #6F6F6F; }
+  .demo-toggle[aria-pressed="true"] { background: var(--note); border-color: var(--note); }
+
+  /* ---------- canvas de 1366 px, como no v1 ---------- */
+  .stage { display: flex; justify-content: center; padding: 24px 0 48px; }
+  .canvas { width: var(--canvas-w); background: var(--bg); box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 8px 24px rgba(0,0,0,.12); }
+  .page { padding: 20px var(--gutter) 32px; }
+
+  /* ---------- cabeçalho do site (v1) ---------- */
+  .hdr { background: var(--surface); border-bottom: 1px solid var(--border); position: relative; }
+  .brand-stripe { display: flex; height: 4px; }
+  .brand-stripe span { flex: 1; }
+  .hdr-main { display: flex; align-items: center; gap: 16px; padding: 16px var(--gutter); }
+  .logo { background: var(--brand-magenta); color: #fff; font-weight: 800; font-style: italic; font-size: 20px; letter-spacing: .5px; padding: 4px 14px; line-height: 1.3; }
+  .hdr-titles { flex: 1; min-width: 0; }
+  .hdr-title { font-size: var(--fs-lg); font-weight: 600; }
+  .hdr-sub { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--text-2); font-size: var(--fs-sm); }
+  .hdr-sub .sep { color: var(--control-border); }
+  .hdr-user { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); color: var(--text-2); }
+  .avatar { width: 32px; height: 32px; background: var(--data-soft); color: var(--data); display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+  .hdr-nav { display: flex; justify-content: center; padding: 0 var(--gutter); border-top: 1px solid var(--border); position: relative; }
+  .tabs { display: flex; }
+  .tab { display: inline-flex; align-items: center; gap: 8px; padding: 19px 20px 15px; font-size: var(--fs-md); color: var(--text-2); border-bottom: 5px solid transparent; white-space: nowrap; }
+  .tab .icon { color: var(--text-3); }
+  .tab[aria-current="page"] .icon { color: var(--action); }
+  .tab:hover { color: var(--text); background: #F4F4F4; }
+  .tab[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--action); }
+
+  /* ---------- pergunta da página e controles do site (v1) ---------- */
+  .page-q { display: flex; align-items: baseline; gap: 10px; margin-bottom: 16px; position: relative; }
+  .page-q h1, .page-q .ctl, .page-q .btn { flex: none; }
+  .page-q h1 { font-size: var(--fs-xl); font-weight: 600; margin: 0; }
+  .page-q p { color: var(--text-2); font-size: var(--fs-md); margin: 0; flex: 0 1 auto; min-width: 0; }
+  .page-q .spacer { flex: 1; }
+  .page-q .ctl { display: inline-flex; align-items: center; gap: 10px; align-self: center; position: relative; }
+  .page-q .ctl-lbl { font-size: var(--fs-xs); color: var(--text-2); }
+  .switch { display: inline-flex; gap: 0; }
+  .switch button { height: 40px; padding: 0 24px; font-size: var(--fs-sm); color: var(--secondary-fg); background: var(--secondary-bg); }
+  .switch button:hover { color: var(--text); background: var(--secondary-bg-hover); }
+  .switch button[aria-pressed="true"] { background: var(--action); color: #fff; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: var(--control-h); padding: 0 12px; font-size: var(--fs-sm); white-space: nowrap; }
+  .btn-ghost { color: var(--action); padding: 0 8px; align-self: center; }
+  .btn-ghost:hover { background: var(--action-soft); }
+
+  /* ---------- embed do Metabase ---------- */
+  .embed { margin-top: 18px; background: var(--mb-bg); border: 1px solid var(--site-border); border-radius: 8px; position: relative; font-family: Lato, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--mb-dark); }
+  body.notes .embed { outline: 2px dashed #7FB2E5; outline-offset: 5px; }
+  .embed-tag { display: none; position: absolute; top: -13px; left: 14px; background: #7FB2E5; color: #fff; font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 3px; letter-spacing: .3px; z-index: 3; }
+  body.notes .embed-tag { display: block; }
+  .mb { padding: 16px 16px 6px; }
+  .mb-params { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 14px; position: sticky; top: 36px; z-index: 4; background: var(--mb-bg); padding-top: 2px; }
+  .mb-param { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px 0 12px; border: 1px solid #DCDFE4; border-radius: 8px; background: #fff; font-weight: 700; font-size: 13px; color: var(--mb-medium); position: relative; }
+  .mb-param:hover { border-color: #B8BBC3; }
+  .mb-param.set { border-color: var(--mb-brand); color: var(--mb-brand); background: #fff; }
+  .mb-param svg { width: 12px; height: 12px; flex: none; }
+  .mb-param .lbl-hint { font-weight: 400; color: var(--mb-light); }
+  .mb-grid.mb-fgrid { grid-auto-rows: auto; margin-bottom: 12px; }
+  .mb-fgrid .heading { align-items: flex-start; padding: 4px 2px; }
+  .mb-fgrid .heading h2 { line-height: 36px; }
+  .mb-fgrid .heading .hf { flex: 1; min-width: 0; row-gap: 8px; }
+  .mb-grid { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); grid-auto-rows: 44px; gap: 12px; }
+  .powered { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 18px 0 10px; font-size: 12px; color: var(--mb-light); font-weight: 700; }
+  .powered i { width: 14px; height: 14px; background: radial-gradient(circle, var(--mb-brand) 2px, transparent 2.5px) 0 0/5px 5px; display: inline-block; }
+
+  /* cartão */
+  .dc { background: #fff; border: 1px solid var(--mb-border); border-radius: 8px; box-shadow: 0 1px 2px rgba(0,0,0,.04); padding: 12px 16px 12px; display: flex; flex-direction: column; min-width: 0; position: relative; }
+  .dc-hd { display: flex; align-items: center; gap: 6px; min-height: 22px; margin-bottom: 6px; }
+  .dc-title { font-size: 14px; font-weight: 700; color: var(--mb-dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ic-info { width: 14px; height: 14px; color: #B8BBC3; flex: none; cursor: help; }
+  .ic-info:hover { color: var(--mb-dark); }
+  .dc-menu { margin-left: auto; display: flex; gap: 6px; opacity: 0; transition: opacity .1s; color: var(--mb-light); }
+  .dc:hover .dc-menu { opacity: 1; }
+  .dc-menu svg { width: 15px; height: 15px; }
+  .dc-body { flex: 1; min-height: 0; overflow: auto; position: relative; container-type: size; }
+  .dc-body:not(:has(table)) { overflow: hidden; }
+  .dc.empty .dc-body { display: grid; place-items: center; color: var(--mb-light); font-size: 13px; font-weight: 700; }
+  .heading { background: transparent; border: 0; box-shadow: none; padding: 0 2px; flex-direction: row; align-items: center; gap: 14px; }
+  .heading h2 { margin: 0; font-size: 20px; font-weight: 900; color: var(--mb-dark); white-space: nowrap; }
+  .heading .hf { display: flex; gap: 8px; flex-wrap: wrap; }
+  .textcard { background: transparent; border: 0; box-shadow: none; padding: 4px 2px; font-size: 13px; color: var(--mb-medium); line-height: 1.45; }
+
+  /* tooltip (descrição do cartão) */
+  .tip { font-family: Lato, "Helvetica Neue", Helvetica, Arial, sans-serif; position: fixed; z-index: 50; max-width: 320px; background: #2E353B; color: #fff; font-size: 12.5px; line-height: 1.45; padding: 9px 12px; border-radius: 6px; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+  .tip .more { color: #9FD0FF; display: block; margin-top: 6px; }
+
+  /* popover de filtro */
+  .pop { font-family: Lato, "Helvetica Neue", Helvetica, Arial, sans-serif; position: absolute; z-index: 40; background: #fff; border: 1px solid #DCDFE4; border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.14); min-width: 240px; max-width: 320px; padding: 8px 0; font-size: 13.5px; color: var(--mb-dark); }
+  .pop .ph { padding: 4px 14px 8px; font-size: 12px; color: var(--mb-light); font-weight: 700; }
+  .pop .search { margin: 0 12px 8px; border: 1px solid #DCDFE4; border-radius: 6px; padding: 7px 10px; color: var(--mb-light); font-size: 13px; }
+  .pop ul { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
+  .pop li button { width: 100%; text-align: left; background: none; border: 0; padding: 7px 14px; display: flex; align-items: center; gap: 10px; }
+  .pop li button:hover { background: var(--mb-brand-soft); }
+  .pop .box { width: 16px; height: 16px; border: 2px solid #B8BBC3; border-radius: 4px; flex: none; display: grid; place-items: center; }
+  .pop .radio { border-radius: 50%; }
+  .pop .on .box { border-color: var(--mb-brand); background: var(--mb-brand); }
+  .pop .on .box::after { content: ""; width: 6px; height: 6px; background: #fff; border-radius: 50%; }
+  .pop .foot { border-top: 1px solid var(--mb-border); margin-top: 6px; padding: 8px 12px 2px; display: flex; justify-content: flex-end; }
+  .pop .apply { background: var(--mb-brand); color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; font-weight: 700; }
+  .pop .fixed { padding: 6px 14px; color: var(--mb-light); font-size: 12px; }
+
+  /* Trend e número */
+  .trend { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; }
+  .trend .val { font-weight: 900; color: var(--mb-dark); line-height: 1.05; font-size: clamp(28px, 30cqh, 64px); letter-spacing: -.5px; }
+  .trend .cmp { font-size: 12.5px; color: var(--mb-light); display: flex; gap: 5px; align-items: center; white-space: nowrap; }
+  .trend .cmp b { font-weight: 900; display: inline-flex; align-items: center; gap: 2px; }
+  .trend .cmp .up { color: var(--mb-up); } .trend .cmp .down { color: var(--mb-down); } .trend .cmp .flat { color: var(--mb-light); }
+  .trend .cmp svg { width: 11px; height: 11px; }
+  .trend .cmp em { font-style: normal; color: var(--mb-medium); font-weight: 700; }
+
+  /* legenda padrão do Metabase */
+  .lg { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--mb-medium); font-weight: 700; margin: 0 0 6px; }
+  .lg span { display: inline-flex; align-items: center; gap: 6px; }
+  .lg i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .lg i.dash { width: 14px; height: 0; border-top: 2px dashed var(--c-brasil); border-radius: 0; }
+
+  /* barras horizontais (row chart) */
+  .rc { display: grid; gap: 6px; font-size: 12px; }
+  .rc-row { display: grid; grid-template-columns: var(--lw, 150px) 1fr; gap: 10px; align-items: center; }
+  .rc-lbl { color: var(--mb-medium); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; font-size: 11.5px; }
+  .rc-track { position: relative; display: grid; gap: 2px; background-image: linear-gradient(90deg, var(--mb-grid) 1px, transparent 1px); background-size: 20% 100%; padding: 1px 0; }
+  .rc-bar { height: 13px; display: flex; align-items: center; min-width: 1px; }
+  .rc-bar b { font-size: 11px; font-weight: 900; color: var(--mb-dark); margin-left: calc(100% + 5px); white-space: nowrap; }
+  .rc-axis { display: grid; grid-template-columns: var(--lw, 150px) 1fr; gap: 10px; color: var(--mb-light); font-size: 11px; }
+  .rc-axis div { display: flex; justify-content: space-between; }
+  .rc-zero { position: absolute; top: 0; bottom: 0; border-left: 1px solid #B8BBC3; }
+  .st-bar { display: flex; height: 22px; }
+  .st-bar span { display: flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 900; color: #fff; overflow: hidden; }
+  .st-bar span.lt { color: #3C3550; }
+
+  /* tabela do Metabase */
+  .mb-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .mb-table th { position: sticky; top: 0; background: #fff; color: var(--mb-medium); font-weight: 900; text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--mb-border); white-space: nowrap; z-index: 1; font-size: 12px; }
+  .mb-table td { padding: 6px 8px; border-bottom: 1px solid #F3F4F6; color: var(--mb-dark); white-space: nowrap; }
+  .mb-table td.wrap { white-space: normal; min-width: 240px; }
+  .mb-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .mb-table tr:hover td { background: #F9FBFC; }
+  .mini { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; width: 100%; }
+  .mini i { width: 44px; height: 8px; background: #EDF0F3; border-radius: 4px; position: relative; overflow: hidden; display: inline-block; }
+  .mini i::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--w); background: var(--mb-brand); border-radius: 4px; }
+  .pivot th.rh, .pivot td.rh { position: sticky; left: 0; background: #fff; z-index: 2; }
+  .pivot th { background: var(--mb-bg); }
+  .pivot td.rh.wrap { white-space: normal; min-width: 520px; line-height: 1.35; }
+  .pivot td.hm { text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 64px; }
+  .pivot th.hm { text-align: center; white-space: normal; min-width: 64px; font-size: 11.5px; line-height: 1.2; vertical-align: bottom; }
+  .more-rows { font-size: 12px; color: var(--mb-light); padding: 8px; font-weight: 700; }
+
+  svg text { font-family: Lato, "Helvetica Neue", Helvetica, Arial, sans-serif; }
+
+  /* ---------- anotações da simulação (estilo das anotações do v1) ---------- */
+  .pin { display: none; position: absolute; top: -10px; right: 8px; z-index: 5; min-width: 28px; height: 22px; padding: 0 6px; background: var(--note); color: #fff; font-size: 11px; font-weight: 700; align-items: center; justify-content: center; font-family: var(--font); }
+  body.notes .pin { display: inline-flex; }
+  .notes-box { display: none; margin-top: 28px; background: #E8F2F2; border-left: 4px solid var(--note); padding: 16px 20px; color: var(--text); }
+  body.notes .notes-box { display: block; }
+  .notes-hd { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .notes-hd .spacer { flex: 1; }
+  .notes-hd h3 { margin: 0 !important; }
+  .pins-toggle { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; font-size: var(--fs-xs); color: #fff; background: var(--note); }
+  .pins-toggle[aria-pressed="false"] { background: #fff; color: var(--note); box-shadow: inset 0 0 0 1px var(--note); }
+  .sit { font-size: 11px; font-weight: 600; padding: 1px 7px; white-space: nowrap; }
+  .sit.res { background: #D6EFE1; color: #0B5A3B; } .sit.pen { background: #FFE8C2; color: #7A4200; }
+  body.no-pins .pin, body.no-pins .embed-tag { display: none !important; }
+  .notes-box h3 { margin: 0 0 10px; font-size: var(--fs-md); font-weight: 600; color: var(--note); }
+  .notes-box ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 9px; }
+  .notes-box li { display: grid; grid-template-columns: 34px 1fr; gap: 10px; font-size: var(--fs-sm); line-height: 1.5; }
+  .notes-box li > b:first-child { background: var(--note); color: #fff; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 11px; }
+  .st { font-size: 11px; font-weight: 600; padding: 1px 7px; margin-left: 4px; white-space: nowrap; }
+  .st.ok { background: #D6EFE1; color: #0B5A3B; } .st.t { background: #FFF6A8; color: #5C5200; } .st.no { background: #F9D9D2; color: #8A2310; } .st.site { background: var(--data-soft); color: #3D1C73; }
+  .notes-legend { font-size: var(--fs-xs); color: var(--text-2); margin-top: 12px; }
+
+  /* ---------- Sobre os dados (site, no visual do FAQ do v1) ---------- */
+  .help { display: grid; grid-template-columns: 270px minmax(0, 1fr); background: var(--surface); border: 1px solid var(--border); align-items: start; }
+  .help-nav { position: sticky; top: 36px; background: #F4F4F4; padding: 16px 0 18px; max-height: calc(100vh - 36px); overflow: auto; }
+  .help-search { display: flex; align-items: center; gap: 8px; margin: 0 16px 10px; height: 36px; padding: 0 10px; background: var(--surface); border-bottom: 1px solid var(--control-border); color: var(--text-2); }
+  .help-search input { border: 0; outline: 0; background: none; font: inherit; flex: 1; min-width: 0; color: var(--text); }
+  .help-nav h4 { margin: 16px 20px 4px; font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--text-2); }
+  .help-nav a { display: block; padding: 6px 20px 6px 33px; /* recuo: item fica sob o título do grupo */ font-size: var(--fs-sm); color: var(--text); border-left: 3px solid transparent; }
+  .help-nav a:hover { background: #E8E8E8; }
+  .help-nav a.on { border-left-color: var(--action); color: var(--action); font-weight: 600; background: var(--surface); }
+  .help-main { padding: 8px 40px 36px; min-width: 0; }
+  /* Capítulos (escala de 8 px): cabeçalho em faixa, fixo no topo enquanto o capítulo rola; 64 px entre capítulos */
+  .help-main section { margin-top: 64px; padding-bottom: 16px; scroll-margin-top: 44px; }
+  .help-main section:first-of-type { margin-top: 32px; }
+  .help-main section > h2 { position: sticky; top: 36px; z-index: 5; margin: 0 -40px 0; padding: 16px 40px; background: #F4F4F4; border-top: 4px solid var(--data); box-shadow: 0 1px 0 var(--border); }
+  .help-main h2 .cap { display: block; font-size: 11px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: var(--data); margin-bottom: 2px; }
+  .help-main h2 { display: flex; align-items: center; gap: 12px; font-size: var(--fs-xl); font-weight: 600; margin: 0 0 4px; }
+  .help-main h2 small { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--text-2); margin-top: 2px; }
+  .faq-ic { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; background: var(--data-soft); color: var(--data); flex: none; }
+  .term { scroll-margin-top: 128px; } /* faixa do capítulo fixa: o verbete não fica escondido sob ela */
+  .term + .term { border-top: 1px solid var(--border); }
+  .term h3 { margin: 0 0 6px; font-size: var(--fs-md); font-weight: 600; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .term p { margin: 0 0 6px; font-size: 15px; line-height: 1.7; color: var(--text); }
+  .term .where { font-size: 11px; font-weight: 600; color: var(--action); background: var(--action-soft); padding: 2px 8px; }
+  .term .tbc { display: none; gap: 10px; align-items: flex-start; padding: 10px 14px; background: #FFF6D6; border-left: 4px solid #E8B10A; font-size: var(--fs-sm); margin-top: 6px; }
+  .term .tbc .icon { color: #8A6A00; margin-top: 3px; }
+  body.notes .term .tbc { display: flex; }
+  .term.hide { display: none; }
+  .faq-ex { background: #F4F3F7; padding: 12px 16px; border-left: 4px solid var(--data); font-size: 15px; line-height: 1.6; margin: 24px 0 4px; }
+  .faq-ex b { display: block; margin-bottom: 4px; }
+  .sec-intro { font-size: 15px; line-height: 1.65; margin: 24px 0 12px 48px; max-width: 760px; }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px 48px; font-size: var(--fs-xs); color: var(--text-2); }
+  .toc-t { font: inherit; font-size: 12.5px; color: var(--action); background: var(--action-soft); border: 0; padding: 4px 10px; }
+  .toc-t:hover { background: #F8CDE3; }
+  .term { padding: 32px 0 32px 48px; }
+  .term p.o { font-size: 16px; line-height: 1.6; margin: 0 0 16px; max-width: 760px; }
+  .fig { display: grid; grid-template-columns: fit-content(58%) minmax(0, 1fr); gap: 32px; align-items: center; margin: 16px 0 24px; }
+  .fig.wide { grid-template-columns: 1fr; gap: 16px; }
+  .fig.wide .fig-steps { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 32px; max-width: none; }
+  .fig-stage .mb-table td, .fig-stage .mb-table th { white-space: normal; }
+  .fig-stage { min-width: 0; overflow: hidden; position: relative; background: var(--mb-bg); border: 1px solid var(--border); padding: 24px; font-family: Lato, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--mb-dark); }
+  .fig-stage .dc { box-shadow: none; }
+  .fig-stage > .fig-dc:not([style*="width"]) { min-width: 280px; } /* cartão de exemplo nunca menor que um cartão de 6 colunas do painel */
+  .fig-stage .dc-title { white-space: normal; }
+  .fig-stage .mb-table thead th { padding-top: 26px; }
+  .fig-stage .dc:has(table) { height: auto !important; } .fig-stage .dc:has(table) .dc-body { overflow: visible; container-type: normal; }
+  .fig-pin { position: absolute; transform: translate(-50%, -50%); z-index: 3; width: 22px; height: 22px; border-radius: 50%; background: #161616; color: #fff; font: 700 12px/22px var(--font, sans-serif); text-align: center; box-shadow: 0 0 0 3px #fff; }
+  .fig-pin.in { position: static; transform: none; display: inline-block; flex: none; margin: 0 6px; vertical-align: middle; }
+  .fig-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; counter-reset: s; max-width: 440px; }
+  .fig-steps li { display: grid; grid-template-columns: 22px 1fr; gap: 12px; font-size: 14.5px; line-height: 1.55; }
+  .fig-steps li::before { counter-increment: s; content: counter(s); width: 22px; height: 22px; border-radius: 50%; background: #161616; color: #fff; font-weight: 700; font-size: 12px; display: grid; place-items: center; margin-top: 1px; }
+  .ex-box, .at-box { display: grid; grid-template-columns: 84px 1fr; gap: 16px; padding: 12px 16px; margin: 8px 0 0; max-width: 900px; font-size: 14.5px; line-height: 1.6; }
+  .ex-box { background: var(--data-soft); } .ex-box b { color: var(--data); }
+  .at-box { background: #F4F4F4; border-left: 4px solid #161616; }
+  .ex-box p, .at-box p { margin: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+  .chips span { font-size: 13px; padding: 4px 10px; background: #F4F4F4; border: 1px solid var(--border); }
+  /* figuras próprias */
+  .tree { display: grid; gap: 8px; }
+  .tree-l .fig-pin { grid-row: 1 / 3; grid-column: 1; } .tree-l b { grid-column: 2; grid-row: 1; } .tree-l > span:not(.fig-pin) { grid-column: 2; grid-row: 2; } .tree-l em { grid-column: 3; grid-row: 1 / 3; }
+  .tree-l { display: grid; grid-template-columns: auto 130px 1fr; row-gap: 0; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--mb-border); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+  .tree-l:nth-child(2) { margin-left: 22px; } .tree-l:nth-child(3) { margin-left: 44px; } .tree-l:nth-child(4) { margin-left: 66px; }
+  .tree-l span { color: var(--mb-light); font-size: 12px; } .tree-l em { font-style: normal; color: var(--data); font-weight: 700; }
+  .calc { display: grid; gap: 10px; font-size: 13px; }
+  .calc-q { font-weight: 700; }
+  .calc-t { border-collapse: collapse; width: 100%; background: #fff; }
+  .calc-t th, .calc-t td { padding: 5px 8px; border-bottom: 1px solid var(--mb-border); text-align: left; }
+  .calc-t th { font-size: 11.5px; color: var(--mb-light); }
+  .calc-t td i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+  .calc-r { display: block; line-height: 1.8; }
+  .calc-r .big { font-size: 22px; margin-left: 4px; }
+  .scale { display: grid; gap: 6px; font-size: 13px; }
+  .scale-bar { display: grid; grid-template-columns: 60fr 5fr 10fr 5fr 20fr; height: 18px; } .scale-bar i { display: block; }
+  .scale-ticks { position: relative; height: 14px; font-size: 11px; color: var(--mb-light); }
+  .scale-ticks span { position: absolute; transform: translateX(-50%); }
+  .scale-ticks span:nth-child(1) { left: 0; transform: none; } .scale-ticks span:nth-child(2) { left: 60%; } .scale-ticks span:nth-child(3) { left: 65%; } .scale-ticks span:nth-child(4) { left: 75%; } .scale-ticks span:nth-child(5) { left: 80%; } .scale-ticks span:nth-child(6) { right: 0; transform: none; }
+  .scale-ends { display: flex; justify-content: space-between; font-weight: 700; }
+  .polar { display: flex; align-items: center; gap: 4px; background: #fff; border: 1px solid var(--mb-border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; line-height: 1.5; }
+  .nest-a, .nest-b, .nest-c { border: 1px solid var(--mb-border); border-radius: 8px; padding: 10px 12px; font-size: 13px; background: #fff; }
+  .nest-b { margin-top: 8px; background: var(--mb-bg); } .nest-c { margin-top: 8px; background: var(--data-soft); display: flex; align-items: center; }
+  .nest b { margin-right: 6px; }
+  .fx { display: grid; gap: 10px; }
+  .fx-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .fx-row h4 { margin: 0 8px 0 0; font-size: 18px; font-weight: 900; color: var(--mb-dark); }
+  .fx-row .mb-param { cursor: default; }
+  .fx-row .lock { background: #F4F5F7; border-color: #DCDFE4; color: var(--mb-medium); }
+  .fx-row .arr, .fx-row .lbl-x { color: var(--mb-light); font-size: 13px; }
+  .fx-sep { color: var(--mb-light); font-size: 12px; padding-left: 4px; }
+  .sig { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px 14px; font-size: 13px; align-items: center; }
+  .sig > div { display: flex; align-items: center; gap: 6px; }
+  .sig b { display: inline-flex; align-items: center; gap: 3px; font-weight: 900; } .sig b svg { width: 11px; height: 11px; }
+  .sig .up { color: #12805C; } .sig .down { color: #C8381A; } .sig .flat { color: var(--mb-light); }
+  .sig-t { grid-column: 1 / -1; } .sig-t span { padding: 5px 10px; font-weight: 700; background: #fff; border: 1px solid var(--mb-border); }
+  .sig > div:last-child { grid-column: 1 / -1; }
+  .npsx { display: grid; gap: 8px; font-size: 13px; }
+  .npsx-q { font-weight: 700; }
+  .npsx-s { display: grid; grid-template-columns: repeat(11, 1fr); gap: 2px; }
+  .npsx-s span { text-align: center; padding: 6px 0; font-weight: 900; color: #fff; }
+  .npsx-s .d, .npsx-g .d { background: #C8381A; } .npsx-s .n, .npsx-g .n { background: #C9C5D3; color: var(--mb-dark); } .npsx-s .p, .npsx-g .p { background: #12805C; }
+  .npsx-g { display: flex; gap: 2px; } .npsx-g span { display: flex; align-items: center; justify-content: center; padding: 6px 4px; color: #fff; font-weight: 700; font-size: 12px; white-space: nowrap; }
+  .rule { display: grid; gap: 6px; font-size: 13px; }
+  .rule > div:not(.rule-r) { display: grid; grid-template-columns: 90px 140px 1fr; gap: 8px; background: #fff; border: 1px solid var(--mb-border); border-radius: 8px; padding: 7px 10px; }
+  .rule .ok { font-style: normal; color: #12805C; font-weight: 700; } .rule .no { font-style: normal; color: #C8381A; font-weight: 700; }
+  .rule-r { display: block; margin-top: 4px; line-height: 1.8; }
+  .zones { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+  .zones span { font-size: 12.5px; font-weight: 600; padding: 3px 10px; color: #fff; }
+
+</style>
+</head>
+<body class="notes">
+
+<div class="demo-bar" role="note">
+  <strong>Protótipo navegável</strong>
+  <span>Simulação descartável · BI v2 no Metabase · dados fictícios · tela de 1366 px</span>
+  <span class="spacer"></span>
+  <span class="lvl">Ver como <span id="niveis"></span></span>
+  <button class="demo-toggle" id="notas" aria-pressed="true"></button>
+</div>
+
+<div class="stage"><div class="canvas" id="canvas">
+  <header class="hdr">
+    <div class="brand-stripe" aria-hidden="true"><span style="background:var(--brand-magenta)"></span><span style="background:var(--brand-roxo)"></span><span style="background:var(--brand-ciano)"></span><span style="background:var(--brand-amarelo)"></span><span style="background:var(--brand-menta)"></span></div>
+    <div class="hdr-main">
+      <div class="logo" aria-label="PADI">#PADI</div>
+      <div class="hdr-titles">
+        <div class="hdr-title">Pesquisa de Acompanhamento e Desenvolvimento do Integral</div>
+        <div class="hdr-sub" id="escopo"></div>
+      </div>
+      <div class="hdr-user" id="usuario"></div>
+    </div>
+    <nav class="hdr-nav" aria-label="Abas do painel"><div class="tabs" id="tabs"></div></nav>
+  </header>
+  <main class="page" id="main"></main>
+</div></div>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+/* =====================================================================
+   DADOS FICTÍCIOS
+   ===================================================================== */
+const NIVEIS = {
+  secretaria: { nome: 'Secretaria', user: 'SEDUC-MT', ini: 'SE', escopo: ['Rede estadual de MT', 'Todas as regionais', 'EF2 Integral', 'Ciclo 2025'],
+    nota: [7.0, 6.9], eixos: [[6.3, 6.4], [7.2, 7.0], [7.5, 7.4], [6.8, 6.9]],
+    resp: { est: [14272, 18066, 14170], prof: [1323, 1696, 1335], gest: [133, 133, 138], esc: [38, 40, 36] },
+    so: {} },
+  regional: { nome: 'Regional', user: 'DRE Cuiabá', ini: 'DR', escopo: ['Rede estadual de MT', 'Regional Cuiabá', 'EF2 Integral', 'Ciclo 2025'],
+    nota: [7.1, 7.0], eixos: [[6.4, 6.6], [7.3, 7.0], [7.6, 7.5], [6.9, 7.0]],
+    resp: { est: [4120, 5215, 4011], prof: [388, 497, 401], gest: [42, 42, 44], esc: [13, 14, 12] },
+    so: { regional: 'Cuiabá' } },
+  escola: { nome: 'Escola', user: 'INEP 51000012', ini: 'EE', escopo: ['Rede estadual de MT', 'Regional Cuiabá', 'EE Integral Exemplo 12 · INEP 51000012', 'Ciclo 2025'],
+    nota: [6.8, 6.9], eixos: [[6.1, 6.3], [7.0, 6.8], [7.3, 7.4], [6.6, 6.8]],
+    resp: { est: [412, 509, 403], prof: [38, 45, 41], gest: [4, 4, 4], esc: [1, 1, 1] },
+    so: { regional: 'Cuiabá', municipio: 'Cuiabá', escola: 'EE Integral Exemplo 12' } },
+};
+const BR = { nota: 7.2, eixos: [6.7, 7.1, 7.4, 7.2] };
+const EIXOS = [
+  { nome: 'Condição de Operação', comps: ['Recursos Financeiros', 'Tempo na Escola', 'Quadro da Equipe Escolar', 'Alimentação Escolar', 'Infraestrutura', 'Oferta de Insumos'] },
+  { nome: 'Execução do Modelo', comps: ['Insumos Pedagógicos', 'Tutoria', 'Formação Continuada', 'Planejamento Pedagógico', 'Recomposição', 'Estudo Orientado', 'Eletivas', 'Projeto de Vida', 'Acolhimento', 'Aprendizado na Prática', 'Protagonismo'] },
+  { nome: 'Gestão Escolar', comps: ['Frequência e Evasão', 'Plano de Ação', 'Matrícula', 'Rotina de Sala de Aula'] },
+  { nome: 'Percepção da Escola', comps: ['Satisfação', 'Diversidade e Inclusão', 'Saúde Mental e Comunidade Escolar'] },
+];
+const TEMAS = {
+  'Recursos Financeiros': ['Repasse de verbas', 'Autonomia de gasto', 'Prestação de contas'],
+  'Tempo na Escola': ['Jornada cumprida', 'Uso do contraturno', 'Pontualidade das aulas'],
+  'Quadro da Equipe Escolar': ['Professores alocados', 'Equipe completa no início do ano', 'Substituições'],
+  'Alimentação Escolar': ['Oferta diária de refeições', 'Qualidade das refeições', 'Espaço do refeitório'],
+  'Infraestrutura': ['Salas e laboratórios', 'Manutenção', 'Acessibilidade', 'Espaços de convivência'],
+  'Oferta de Insumos': ['Água e energia', 'Conectividade', 'Transporte escolar'],
+  'Insumos Pedagógicos': ['Material didático', 'Equipamentos', 'Biblioteca'],
+  'Tutoria': ['Encontros de tutoria', 'Vínculo tutor e estudante', 'Registro da tutoria'],
+  'Formação Continuada': ['Formação em serviço', 'Aplicação em sala', 'Acompanhamento pedagógico'],
+  'Planejamento Pedagógico': ['Planejamento coletivo', 'Plano de aula', 'Uso de avaliações'],
+  'Recomposição': ['Avaliação diagnóstica', 'Grupos de recomposição', 'Acompanhamento da aprendizagem'],
+  'Estudo Orientado': ['Rotina de estudo', 'Técnicas de estudo', 'Acompanhamento do professor'],
+  'Eletivas': ['Oferta de eletivas', 'Escolha pelos estudantes', 'Culminância'],
+  'Projeto de Vida': ['Aulas de projeto de vida', 'Significado para o estudante', 'Plano de vida registrado'],
+  'Acolhimento': ['Acolhimento de início de ano', 'Acolhimento diário', 'Participação dos estudantes'],
+  'Aprendizado na Prática': ['Práticas experimentais', 'Projetos interdisciplinares', 'Saídas pedagógicas'],
+  'Protagonismo': ['Clubes de protagonismo', 'Líderes de turma', 'Participação em decisões'],
+  'Frequência e Evasão': ['Acompanhamento da frequência', 'Busca ativa', 'Abandono'],
+  'Plano de Ação': ['Plano construído com a equipe', 'Metas acompanhadas', 'Revisão do plano'],
+  'Matrícula': ['Preenchimento de vagas', 'Iniciativas para novas matrículas', 'Transferências'],
+  'Rotina de Sala de Aula': ['Andamento das aulas', 'Metodologias ativas', 'Clima de sala'],
+  'Satisfação': ['Satisfação com a escola', 'Satisfação com o trabalho', 'Recomendação'],
+  'Diversidade e Inclusão': ['Respeito e igualdade', 'Inclusão de estudantes com deficiência', 'Combate à discriminação'],
+  'Saúde Mental e Comunidade Escolar': ['Bem-estar emocional', 'Relações de trabalho', 'Participação da família'],
+};
+const PUBLICOS = ['Estudantes', 'Professores', 'Equipe gestora', 'Coord. pedagógica', 'CAF'];
+const ZONAS = [
+  { nome: 'Crítica', min: -100, max: 0, cor: '#E8A397' }, { nome: 'Aperfeiçoamento', min: 0, max: 50, cor: '#F3CF8A' },
+  { nome: 'Qualidade', min: 50, max: 75, cor: '#A8D5B5' }, { nome: 'Excelência', min: 75, max: 100, cor: '#5FAE7E' },
+];
+const SATISFACAO = {
+  Professores: ['Atuação dos professores', 'Atuação da gestão escolar', 'Interação com os colegas', 'Implementação do modelo pedagógico', 'Reconhecimento do trabalho', 'Recursos pedagógicos', 'Carga de trabalho', 'Envolvimento dos estudantes'],
+  'Equipe gestora': ['Interação com os estudantes', 'Atuação da gestão escolar', 'Modelo pedagógico e de gestão', 'Envolvimento dos estudantes', 'Recursos financeiros disponíveis', 'Quantidade de funcionários', 'Infraestrutura (espaço físico)'],
+};
+const ALTS = ['Concordo totalmente', 'Concordo', 'Nem concordo nem discordo', 'Discordo', 'Discordo totalmente'];
+const ALT_COR = ['#12805C', '#7CC49A', '#D5D2DC', '#F0A58F', '#C8381A'];
+const SAT_LBL = ['Muito satisfeito', 'Satisfeito', 'Pouco satisfeito', 'Insatisfeito'];
+const SAT_COR = ['#12805C', '#7CC49A', '#F0A58F', '#C8381A'];
+
+/* gerador determinístico */
+function hash(s) { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return ((h >>> 0) % 10000) / 10000; }
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const r1 = (v) => Math.round(v * 10) / 10;
+const f1 = (n) => n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const f0 = (n) => Math.round(n).toLocaleString('pt-BR');
+const sg = (n, d = 1) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* Recorte: os filtros comuns mexem nos dados fictícios, como no Metabase, onde cada filtro refaz as consultas.
+   Com os valores padrão o recorte fica vazio e os números são os do nível. */
+const REC_PADRAO = { ano: '2025', etapa: 'EF2 Integral' };
+const vazio = (v) => v == null || v === '' || (Array.isArray(v) && !v.length);
+function recorte(geo = true) {
+  return ['ano', 'etapa', 'modalidade', ...(geo ? ['regional', 'municipio', 'escola'] : [])]
+    .filter((k) => !NIVEIS[st.nivel].so[k] && !vazio(st.p[k]) && String(st.p[k]) !== (REC_PADRAO[k] || ''))
+    .map((k) => `${k}=${st.p[k]}`).join(';');
+}
+const dRec = (salt, amp = 1.2, geo = true) => { const r = recorte(geo); if (!r) return 0; const h = hash(r + '|' + salt) - .5; return Math.sign(h || 1) * amp * (.12 + Math.abs(h) * .76); }; /* nunca perto de zero: todo filtro mexe no número */
+const escolaRec = () => !NIVEIS[st.nivel].so.escola && !vazio(st.p.escola) ? ESCOLAS.find((e) => e.nome === st.p.escola) : null;
+function fRec() { /* parte dos respondentes que cai no recorte */
+  const so = NIVEIS[st.nivel].so, sec = st.nivel === 'secretaria'; let f = 1;
+  if (st.p.etapa !== REC_PADRAO.etapa) f *= .55;
+  if (st.p.ano !== REC_PADRAO.ano) f *= .93;
+  if (!vazio(st.p.modalidade)) f *= .5;
+  if (!so.regional && !vazio(st.p.regional)) f *= sec ? .3 : 1;
+  if (!so.municipio && !vazio(st.p.municipio)) f *= sec ? .25 : .45;
+  return f;
+}
+function lvR() { /* o nível, já passado pelo recorte */
+  const lv = NIVEIS[st.nivel], e = escolaRec();
+  if (e) { const d = dRec('esc', .8, false), k = e.n / lv.resp.est[0];
+    return { ...lv, nota: [r1(e.geral + d), r1(e.geral + d - .1 - hash(e.inep + 'a') * .4)], eixos: e.eixos.map((v, i) => [r1(v + d), r1(v + d - .2 + hash(e.inep + 'x' + i) * .3)]),
+      resp: { est: lv.resp.est.map((x) => Math.round(x * k)), prof: lv.resp.prof.map((x) => Math.max(1, Math.round(x * k))), gest: [4, 4, 4], esc: [1, 1, 1] } };
+  }
+  const r = recorte(); if (!r) return lv;
+  const f = fRec(), sc = (a) => a.map((x) => Math.max(1, Math.round(x * f)));
+  return { ...lv, nota: lv.nota.map((v, j) => r1(clamp(v + dRec('nota' + j), 4, 9.5))), eixos: lv.eixos.map((par, i) => par.map((v, j) => r1(clamp(v + dRec('e' + i + j), 4, 9.5)))),
+    resp: { est: sc(lv.resp.est), prof: sc(lv.resp.prof), gest: sc(lv.resp.gest), esc: sc(lv.resp.esc) } };
+}
+
+function eixoData(i) {
+  const lv = lvR();
+  const [nota, ant] = lv.eixos[i];
+  return { nome: EIXOS[i].nome, nota, ant, br: BR.eixos[i] };
+}
+function compsDo(i) {
+  const e = eixoData(i);
+  return EIXOS[i].comps.map((c, k) => {
+    const off = (hash(c) - .5) * 2.2 + (k % 2 ? .2 : -.2);
+    const nota = r1(clamp(e.nota + off, 4.2, 9.1));
+    const ant = r1(nota - (hash(c + 'a' + st.nivel) - .45) * 1.2);
+    const br = r1(clamp(e.br + off * .7 + (hash(c + 'b') - .5) * .6, 4.5, 9));
+    return { nome: c, eixo: e.nome, nota, ant, br };
+  });
+}
+const todosComps = () => EIXOS.flatMap((_, i) => compsDo(i));
+function temasDo(comp) {
+  const c = todosComps().find((x) => x.nome === comp);
+  return (TEMAS[comp] || []).map((t, k) => {
+    const nota = r1(clamp(c.nota + (hash(t) - .5) * 2, 3.8, 9.4));
+    return { nome: t, comp, nota, br: r1(clamp(c.br + (hash(t + 'b') - .5) * 1.2, 4, 9.2)) };
+  });
+}
+const MODELOS = [
+  (t) => `A escola garante ${t.toLowerCase()} ao longo do ano.`,
+  (t) => `Com que frequência ${t.toLowerCase()} acontece como planejado?`,
+  (t) => `Como você avalia ${t.toLowerCase()} na sua escola?`,
+];
+const QUEM = ['Estudantes', 'Professores', 'Equipe gestora', 'Estudantes, Professores', 'Professores, Equipe gestora'];
+function perguntasDo(comp, tema) {
+  const ei = EIXOS.findIndex((e) => e.comps.includes(comp));
+  const ci = EIXOS[ei].comps.indexOf(comp);
+  const temas = temasDo(comp).filter((t) => !tema || t.nome === tema);
+  const out = [];
+  temas.forEach((t, ti) => {
+    [0, 1].forEach((k) => {
+      const seed = t.nome + k;
+      const nota = r1(clamp(t.nota + (hash(seed) - .5) * 1.8, 3.5, 9.6));
+      const quem = QUEM[Math.floor(hash(seed + 'q') * QUEM.length)];
+      const n = quem.includes('Estudantes') ? 3900 + Math.round(hash(seed) * 300) : quem.includes('Professores') ? 380 + Math.round(hash(seed) * 20) : 41;
+      out.push({ cod: `E.${String(ei + 1).padStart(2, '0')}.${ci + 1}.${String(out.length + 1 + (tema ? (TEMAS[comp].indexOf(tema)) * 2 : 0)).padStart(2, '0')}`,
+        texto: MODELOS[(ti + k) % 3](t.nome), tema: t.nome, quem, peso: [15, 20, 25, 20, 10, 10][(ti * 2 + k) % 6], nota, n,
+        dist: likert(nota, seed), porPub: { Estudantes: quem.includes('Estudantes') ? r1(nota - .4 + hash(seed + 'e') * .6) : null, Professores: quem.includes('Professores') ? r1(nota + hash(seed + 'p') * .8) : null, 'Equipe gestora': quem.includes('gestora') ? r1(nota + .6 + hash(seed + 'g') * .6) : null } });
+    });
+  });
+  return out;
+}
+function likert(nota, seed) {
+  const m = nota / 10;
+  let a = [m * m * 55, m * 40, 18, (1 - m) * 35, (1 - m) * (1 - m) * 40].map((v, i) => v * (.85 + hash(seed + i) * .3));
+  const s = a.reduce((x, y) => x + y, 0); a = a.map((v) => Math.round(v / s * 100));
+  a[2] += 100 - a.reduce((x, y) => x + y, 0); return a;
+}
+function nps(pub) {
+  const base = { Estudantes: .40, Professores: .50, 'Equipe gestora': .62 }[pub] + (st.nivel === 'escola' ? -.03 : st.nivel === 'secretaria' ? -.01 : 0) + dRec('nps' + pub, .12);
+  const mk = (b, s) => { const P = Math.round(clamp(b + (hash(pub + s) - .5) * .08, .1, .9) * 100); const D = Math.round((100 - P) * (.3 + hash('d' + pub + s) * .25)); return { P, N: 100 - P - D, D, nps: P - D }; };
+  const cur = mk(base, st.nivel + recorte()), ant = mk(base - .03, st.nivel + 'a' + recorte()), br = mk(base - .02, 'BR');
+  const R = lvR().resp, n = { Estudantes: R.est[0], Professores: R.prof[0], 'Equipe gestora': R.gest[0] }[pub];
+  return { pub, ...cur, ant, br, n };
+}
+const ESCOLAS = [
+  ['51000031', 'EE Integral Exemplo 31', 'Várzea Grande', 'Cuiabá', 612],
+  ['51000007', 'EE Integral Exemplo 7', 'Cuiabá', 'Cuiabá', 488],
+  ['51000012', 'EE Integral Exemplo 12', 'Cuiabá', 'Cuiabá', 454],
+  ['51000044', 'EE Integral Exemplo 44', 'Cuiabá', 'Cuiabá', 380],
+  ['51000003', 'EE Integral Exemplo 3', 'Várzea Grande', 'Cuiabá', 341],
+  ['51000019', 'EE Integral Exemplo 19', 'Santo Antônio de Leverger', 'Cuiabá', 301],
+  ['51000058', 'EE Integral Exemplo 58', 'Chapada dos Guimarães', 'Cuiabá', 212],
+  ['51000024', 'EE Integral Exemplo 24', 'Cuiabá', 'Cuiabá', 27],
+  ['51000071', 'EE Integral Exemplo 71', 'Sinop', 'Sinop', 520],
+  ['51000082', 'EE Integral Exemplo 82', 'Rondonópolis', 'Rondonópolis', 466],
+  ['51000090', 'EE Integral Exemplo 90', 'Cáceres', 'Cáceres', 298],
+].map(([inep, nome, mun, reg, n]) => {
+  const g = r1(5.6 + hash(inep) * 2.8);
+  const eix = BR.eixos.map((b, i) => r1(clamp(g + (hash(inep + i) - .5) * 1.6 + (i === 0 ? -.6 : i === 2 ? .4 : 0), 4, 9.4)));
+  return { inep, nome, mun, reg, n, geral: g, eixos: eix, abaixo: n < 50 };
+});
+const escolasR = () => { const r = recorte(false); return r ? ESCOLAS.map((e) => ({ ...e, geral: r1(clamp(e.geral + dRec('g' + e.inep, 1, false), 4, 9.4)), eixos: e.eixos.map((v, i) => r1(clamp(v + dRec('x' + e.inep + i, 1, false), 4, 9.4))) })) : ESCOLAS; };
+const REGIONAIS = [['Cuiabá', 14, 7.1, [6.4, 7.3, 7.6, 6.9]], ['Sinop', 9, 6.9, [6.1, 7.2, 7.4, 6.8]], ['Rondonópolis', 11, 7.0, [6.3, 7.2, 7.5, 7.0]], ['Cáceres', 6, 6.6, [5.9, 6.9, 7.1, 6.5]]];
+
+/* =====================================================================
+   ESTADO
+   ===================================================================== */
+const ABAS = [
+  { id: 'visao', nome: 'Visão geral', h1: 'Como estamos?', p: 'Nota geral, quem respondeu, os 4 eixos e o que mais pesa no resultado.' },
+  { id: 'eixos', nome: 'Eixos', h1: 'Onde está o problema?', p: 'Escolha o eixo, leia os componentes e detalhe um componente para ver temas e perguntas.' },
+  { id: 'nps', nome: 'NPS e satisfação', h1: 'Eles recomendariam a escola?', p: 'Escolha o público e veja a recomendação, a divisão das respostas e a satisfação.' },
+  { id: 'comparar', nome: 'Comparar', h1: 'Quem priorizar?', p: 'Veja como as escolas se distribuem, compare todas numa tabela e escolha algumas para pôr lado a lado.', sem: ['escola'] },
+  { id: 'evolucao', nome: 'Evolução', h1: 'Estamos melhorando?', p: 'A nota geral e os 4 eixos ao longo dos ciclos, contra o Brasil. Role para ver cada um.' },
+  { id: 'perguntas', nome: 'Explorar perguntas', h1: 'Por que esta nota?', p: 'Escolha eixo, componente e tema e veja como cada pergunta foi respondida e por quem.' },
+  { id: 'sobre', nome: 'Sobre os dados', h1: 'Sobre os dados', p: 'Como ler cada aba, como as notas são calculadas e o que significa cada termo.', site: true },
+];
+const st = {
+  nivel: 'regional', aba: 'visao', notas: true, pins: true,
+  p: { ano: '2025', etapa: 'EF2 Integral', pub: 'Estudantes', modalidade: null, regional: null, municipio: null, escola: null,
+       eixo: 'Condição de Operação', comp: null, serie: null,
+       cEixo: null, cValor: 'Nota', cBusca: null, cLado: ['EE Integral Exemplo 12', 'EE Integral Exemplo 31'],
+       qEixo: 'Condição de Operação', qComp: 'Alimentação Escolar', qTema: null, qPub: null },
+};
+
+/* =====================================================================
+   ÍCONES
+   ===================================================================== */
+const IC = {
+  info: '<svg class="ic-info" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.5"/><path d="M8 7.2v4M8 4.6v.4" stroke-linecap="round"/></svg>',
+  chev: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>',
+  x: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3l6 6M9 3l-6 6"/></svg>',
+  dl: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>',
+  up: '<svg viewBox="0 0 12 12" fill="currentColor"><path d="M6 1.5 11 8H7.6v2.5H4.4V8H1z"/></svg>',
+  down: '<svg viewBox="0 0 12 12" fill="currentColor"><path d="M6 10.5 1 4h3.4V1.5h3.2V4H11z"/></svg>',
+};
+
+/* =====================================================================
+   COMPONENTES DO METABASE (imitação)
+   ===================================================================== */
+const pin = (n) => n ? `<span class="pin">${n}</span>` : '';
+const TIPS = {};
+let tipSeq = 0;
+function info(text) { if (!text) return ''; const id = 't' + (++tipSeq); TIPS[id] = text; return `<span data-tip="${id}">${IC.info}</span>`; }
+
+/* Cartão de pergunta. w = colunas (de 24), h = linhas da grade */
+function card(o) {
+  return `<section class="dc ${o.empty ? 'empty' : ''}" style="grid-column: span ${o.w}; grid-row: span ${o.h}">
+    ${pin(o.pin)}
+    <div class="dc-hd"><span class="dc-title" title="${esc(o.title)}">${esc(o.title)}</span>${info(o.desc)}
+      <span class="dc-menu">${o.dl === false ? '' : `<span title="Baixar resultados (.csv, .xlsx, .json; gráfico também em .png)">${IC.dl}</span>`}</span></div>
+    <div class="dc-body">${o.empty ? 'Sem resultados' : o.body}</div></section>`;
+}
+/* Cartão de título (heading), com filtros próprios (Metabase 56+) */
+function heading(o) {
+  return `<section class="dc heading" style="grid-column: span ${o.w || 24}; grid-row: span ${o.h || 1}">${pin(o.pin)}
+    <h2>${esc(o.text)}</h2>${o.filters ? `<div class="hf">${o.filters}</div>` : ''}</section>`;
+}
+function textCard(o) { return `<section class="dc textcard" style="grid-column: span ${o.w || 24}; grid-row: span ${o.h || 1}">${pin(o.pin)}${o.html}</section>`; }
+
+/* Widget de filtro. Preenchido mostra só o valor, como no Metabase; o rótulo aparece no popover e no hover */
+const PARAMS = {
+  ano: { label: 'Ano', options: ['2025', '2024'], required: true },
+  etapa: { label: 'Etapa', options: ['EF2 Integral', 'EM Integral', 'EM em transição'], required: true },
+  modalidade: { label: 'Modalidade', options: ['SIT', 'PEI', 'Outra'] },
+  regional: { label: 'Regional', options: () => st.nivel === 'secretaria' ? REGIONAIS.map((r) => r[0]) : ['Cuiabá'] },
+  municipio: { label: 'Município', options: () => st.nivel === 'escola' ? ['Cuiabá'] : ['Cuiabá', 'Várzea Grande', 'Santo Antônio de Leverger', 'Chapada dos Guimarães'] },
+  escola: { label: 'Escola', search: true, options: () => st.nivel === 'escola' ? ['EE Integral Exemplo 12'] : ESCOLAS.filter((e) => st.nivel === 'secretaria' || e.reg === 'Cuiabá').map((e) => e.nome) },
+  eixo: { label: 'Eixo', options: EIXOS.map((e) => e.nome), required: true },
+  comp: { label: 'Componente', options: () => EIXOS.find((e) => e.nome === st.p.eixo).comps },
+  serie: { label: 'Série', options: ['6º ano', '7º ano', '8º ano', '9º ano'] },
+  cEixo: { label: 'Abrir eixo', options: EIXOS.map((e) => e.nome) },
+  cValor: { label: 'Valor', options: ['Nota', 'Diferença ao Brasil'], required: true },
+  cBusca: { label: 'Buscar escola', search: true, options: () => ESCOLAS.filter((e) => st.nivel === 'secretaria' || e.reg === 'Cuiabá').map((e) => e.nome) },
+  cLado: { label: 'Escolas', multi: true, search: true, options: () => ESCOLAS.filter((e) => st.nivel === 'secretaria' || e.reg === 'Cuiabá').map((e) => e.nome) },
+  qEixo: { label: 'Eixo', options: EIXOS.map((e) => e.nome), required: true },
+  qComp: { label: 'Componente', options: () => EIXOS.find((e) => e.nome === st.p.qEixo).comps },
+  qTema: { label: 'Tema', options: () => st.p.qComp ? TEMAS[st.p.qComp] : EIXOS.find((e) => e.nome === st.p.qEixo).comps.flatMap((c) => TEMAS[c]) },
+  qPub: { label: 'Público', options: ['Estudantes', 'Professores', 'Equipe gestora'] },
+  pub: { label: 'Público', options: ['Estudantes', 'Professores', 'Equipe gestora'], required: true },
+};
+const optsOf = (k) => { const o = PARAMS[k].options; return typeof o === 'function' ? o() : o; };
+const valOf = (k) => NIVEIS[st.nivel].so[k] || st.p[k];
+function param(k, n) {
+  const P = PARAMS[k], v = valOf(k);
+  const has = Array.isArray(v) ? v.length : v;
+  const txt = !has ? `${P.label}` : Array.isArray(v) ? (v.length > 1 ? `${v.length} selecionadas` : v[0]) : v;
+  const locked = NIVEIS[st.nivel].so[k];
+  return `<button class="mb-param ${has ? 'set' : ''}" data-param="${k}" title="${esc(P.label)}${locked ? ' · a trava do token deixa só esta opção' : ''}">${pin(n)}<span>${esc(txt)}</span>${has && !P.required && !locked ? IC.x : IC.chev}</button>`;
+}
+/* Ajuste de 10/12: os filtros comuns saem da barra do topo e vão para um cartão de título "Filtros" (filtro em cartão de título, Metabase 56+) */
+let usouFiltros = false;
+/* Ordem pela hierarquia dos dados: tempo e recorte › rede (regional › município › escola) › instrumento (eixo › componente › tema) › público › medida */
+const ORDEM_FILTROS = ['ano', 'etapa', 'modalidade', 'regional', 'municipio', 'escola', 'cBusca', 'cLado', 'eixo', 'cEixo', 'qEixo', 'comp', 'qComp', 'qTema', 'qPub', 'pub', 'serie', 'cValor'];
+const FILTROS_COMUNS = ['ano', 'etapa', 'modalidade', 'regional', 'municipio', 'escola'];
+const dataBar = (extra = [], pins = {}) => { usouFiltros = true; const sem = pins.sem || [];
+  const ks = ORDEM_FILTROS.filter((k) => (FILTROS_COMUNS.includes(k) && !sem.includes(k)) || extra.includes(k));
+  return `<div class="mb-grid mb-fgrid">${heading({ text: 'Filtros', pin: 'F', filters: ks.map((k) => param(k, pins[k])).join('') })}</div>`; };
+
+/* Trend (smart scalar): número + até 3 comparações */
+function trend(valor, cmps, o = {}) {
+  const fmt = o.fmt || f1;
+  return `<div class="trend"><div class="val">${fmt(valor)}${o.suf || ''}</div>
+    ${cmps.map(([lbl, ref]) => {
+      const d = valor - ref, p = ref ? (d / Math.abs(ref)) * 100 : 0;
+      const c = Math.abs(d) < 1e-9 ? 'flat' : (d > 0) !== !!o.inverte ? 'up' : 'down';
+      return `<div class="cmp"><b class="${c}">${d > 0 ? IC.up : d < 0 ? IC.down : ''}${Math.abs(d) < 1e-9 ? 'Sem mudança' : f1(Math.abs(p)) + '%'}</b> ${lbl}: <em>${fmt(ref)}${o.suf || ''}</em></div>`;
+    }).join('')}</div>`;
+}
+
+/* Rosca com total no centro e % na fatia */
+function donut(parts, o = {}) {
+  const tot = parts.reduce((a, p) => a + p.v, 0);
+  const R = 46, r = 31, cx = 60, cy = 58;
+  let a0 = -Math.PI / 2, paths = '', labels = '';
+  parts = parts.filter((p) => p.v > 0);
+  if (parts.length === 1) paths = `<circle cx="${cx}" cy="${cy}" r="${(R + r) / 2}" fill="none" stroke="${parts[0].c}" stroke-width="${R - r}"><title>${parts[0].l}: ${f0(tot)} (100%)</title></circle><text x="${cx}" y="${cy - (R + r) / 2 + 3.5}" text-anchor="middle" font-size="9.5" font-weight="900" fill="#fff">100%</text>`;
+  else parts.forEach((p) => {
+    const a1 = a0 + (p.v / tot) * Math.PI * 2, large = a1 - a0 > Math.PI ? 1 : 0;
+    const P = (a, rr) => [cx + rr * Math.cos(a), cy + rr * Math.sin(a)];
+    const [x0, y0] = P(a0, R), [x1, y1] = P(a1, R), [x2, y2] = P(a1, r), [x3, y3] = P(a0, r);
+    paths += `<path d="M${x0},${y0} A${R},${R} 0 ${large} 1 ${x1},${y1} L${x2},${y2} A${r},${r} 0 ${large} 0 ${x3},${y3}Z" fill="${p.c}"><title>${p.l}: ${f0(p.v)} (${Math.round(p.v / tot * 100)}%)</title></path>`;
+    const pc = Math.round(p.v / tot * 100);
+    if (pc >= 12) { const [lx, ly] = P((a0 + a1) / 2, (R + r) / 2); labels += `<text x="${lx}" y="${ly + 3.5}" text-anchor="middle" font-size="9.5" font-weight="900" fill="${p.fg || '#fff'}">${pc}%</text>`; }
+    a0 = a1;
+  });
+  return `<svg viewBox="0 0 120 116" style="width:100%;height:calc(100% - 22px);display:block;overflow:visible">${paths}${labels}
+    <text x="${cx}" y="${cy + 2}" text-anchor="middle" font-size="15" font-weight="900" fill="#4C5773">${f0(tot)}</text>
+    <text x="${cx}" y="${cy + 13}" text-anchor="middle" font-size="7" font-weight="700" fill="#949AAB" letter-spacing=".5">TOTAL</text></svg>
+    <div class="lg" style="justify-content:center;margin:2px 0 0;font-size:11px;gap:10px;flex-wrap:nowrap;white-space:nowrap;overflow:hidden">${parts.map((p) => `<span><i style="background:${p.c}"></i>${p.l}</span>`).join('')}</div>`;
+}
+
+/* Gauge: faixas estáticas, com rótulo de faixa e valores de corte */
+function gauge(v) {
+  const cx = 150, cy = 128, R = 98, w = 26;
+  const ang = (x) => Math.PI * (1 - (x + 100) / 200);
+  const P = (x, rr) => [cx + rr * Math.cos(ang(x)), cy - rr * Math.sin(ang(x))];
+  let s = '';
+  ZONAS.forEach((z) => {
+    const [ax, ay] = P(z.min, R), [bx, by] = P(z.max, R), [cx2, cy2] = P(z.max, R - w), [dx, dy] = P(z.min, R - w);
+    s += `<path d="M${ax},${ay} A${R},${R} 0 0 1 ${bx},${by} L${cx2},${cy2} A${R - w},${R - w} 0 0 0 ${dx},${dy}Z" fill="${z.cor}" stroke="#fff" stroke-width="2"/>`;
+    const mid = (z.min + z.max) / 2, [lx, ly] = P(mid, R + 14);
+    s += `<text x="${lx}" y="${ly}" text-anchor="${mid < -10 ? 'end' : mid > 10 ? 'start' : 'middle'}" font-size="10.5" font-weight="700" fill="#696E7B">${z.nome}</text>`;
+  });
+  [-100, 0, 50, 75, 100].forEach((x) => { const [tx, ty] = P(x, R - w - 10); s += `<text x="${tx}" y="${ty + 3}" text-anchor="middle" font-size="9.5" fill="#949AAB">${x}</text>`; });
+  const [nx, ny] = P(v, R - w - 2), [bl1x, bl1y] = P(v - 90, 6), [bl2x, bl2y] = P(v + 90, 6);
+  s += `<path d="M${bl1x},${bl1y} L${nx},${ny} L${bl2x},${bl2y}Z" fill="#4C5773"/><circle cx="${cx}" cy="${cy}" r="6" fill="#4C5773"/>`;
+  s += `<text x="${cx}" y="${cy + 30}" text-anchor="middle" font-size="26" font-weight="900" fill="#4C5773">${v}</text>`;
+  return `<svg viewBox="-38 0 376 165" style="width:100%;height:100%;display:block">${s}</svg>`;
+}
+
+/* Barras horizontais: séries agrupadas, rótulo de valor, eixo de 0 a max */
+function rowChart(rows, series, o = {}) {
+  const max = o.max || 10, min = o.min || 0;
+  const pct = (v) => ((v - min) / (max - min)) * 100;
+  const zero = min < 0 ? pct(0) : null;
+  return `${series.length > 1 || o.legend ? `<div class="lg">${series.map((s) => `<span><i style="background:${s.c}"></i>${s.l}</span>`).join('')}</div>` : ''}
+    <div class="rc" style="--lw:${o.lw || 150}px">${rows.map((r) => `<div class="rc-row"><span class="rc-lbl" title="${esc(r.l)}">${esc(r.l)}</span>
+      <div class="rc-track">${zero !== null ? `<i class="rc-zero" style="left:${zero}%"></i>` : ''}${series.map((s, i) => {
+        const v = r.v[i]; if (v == null) return '';
+        const left = zero !== null ? Math.min(pct(v), zero) : 0, wd = zero !== null ? Math.abs(pct(v) - zero) : pct(v);
+        return `<div class="rc-bar" style="margin-left:${left}%;width:${wd}%;background:${s.c}"><b>${o.fmt ? o.fmt(v) : f1(v)}</b></div>`;
+      }).join('')}</div></div>`).join('')}</div>
+    <div class="rc-axis" style="--lw:${o.lw || 150}px;margin-top:6px"><span></span><div>${o.ticks.map((t) => `<span>${t}</span>`).join('')}</div></div>`;
+}
+/* Barras horizontais empilhadas a 100% */
+function stack100(rows, lbls, cores, o = {}) {
+  return `<div class="lg">${lbls.map((l, i) => `<span><i style="background:${cores[i]}"></i>${l}</span>`).join('')}</div>
+    <div class="rc" style="--lw:${o.lw || 150}px;gap:7px">${rows.map((r) => `<div class="rc-row"><span class="rc-lbl" title="${esc(r.l)}">${esc(r.l)}</span>
+      <div class="st-bar">${r.v.map((v, i) => `<span class="${['#D5D2DC', '#C9C5D3', '#7CC49A', '#F0A58F', '#F3CF8A'].includes(cores[i]) ? 'lt' : ''}" style="width:${v}%;background:${cores[i]}" title="${lbls[i]}: ${v}%">${v >= 7 ? v + '%' : ''}</span>`).join('')}</div></div>`).join('')}</div>
+    <div class="rc-axis" style="--lw:${o.lw || 150}px;margin-top:6px"><span></span><div><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div></div>`;
+}
+/* Barras verticais (histograma e agrupadas) */
+function colChart(cats, series, o = {}) {
+  const W = o.W || 1100, H = o.H || 230, pl = 34, pb = 30, pt = 16, max = o.max;
+  const gw = (W - pl - 8) / cats.length, bw = o.stacked ? Math.min(70, gw - 20) : Math.min(46, (gw - 16) / series.length);
+  const y = (v) => H - pb - (v / max) * (H - pb - pt);
+  let s = '';
+  o.ticks.forEach((t) => { s += `<line x1="${pl}" x2="${W - 8}" y1="${y(t)}" y2="${y(t)}" stroke="#EDF0F3"/><text x="${pl - 8}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="#949AAB">${o.tickFmt ? o.tickFmt(t) : t}</text>`; });
+  cats.forEach((c, i) => {
+    const x0 = pl + i * gw + (gw - bw * (o.stacked ? 1 : series.length)) / 2;
+    series.forEach((se, j) => {
+      const v = se.v[i]; if (v == null) return;
+      const x = x0 + (o.stacked ? 0 : j * bw);
+      s += `<rect x="${x + 1}" y="${y(v)}" width="${bw - 2}" height="${H - pb - y(v)}" fill="${se.c}" rx="1"><title>${esc(se.l)} · ${esc(c)}: ${o.fmt ? o.fmt(v) : v}</title></rect>`;
+      if (o.labels !== false) s += `<text x="${x + bw / 2}" y="${y(v) - 5}" text-anchor="middle" font-size="10.5" font-weight="900" fill="#4C5773">${o.fmt ? o.fmt(v) : v}</text>`;
+    });
+    s += `<text x="${pl + i * gw + gw / 2}" y="${H - pb + 18}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#696E7B">${esc(c)}</text>`;
+  });
+  if (o.goal) s += `<line x1="${pl}" x2="${W - 8}" y1="${y(o.goal.v)}" y2="${y(o.goal.v)}" stroke="#4C5773" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${W - 10}" y="${y(o.goal.v) - 6}" text-anchor="end" font-size="11" font-weight="700" fill="#4C5773">${o.goal.l}</text>`;
+  return `${series.length > 1 ? `<div class="lg">${series.map((se) => `<span><i style="background:${se.c}"></i>${esc(se.l)}</span>`).join('')}</div>` : ''}
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="width:100%;height:calc(100% - ${series.length > 1 ? 24 : 0}px);display:block">${s}${o.xlabel ? `<text x="${(W + pl) / 2}" y="${H - 1}" text-anchor="middle" font-size="11" fill="#949AAB">${o.xlabel}</text>` : ''}</svg>`;
+}
+/* Linha com rótulos de valor; Brasil em linha tracejada (estilo por série) */
+function lineChart(xs, series, o = {}) {
+  const W = o.W || 820, H = o.H || 190, pl = 34, pr = 60, pb = 26, pt = 18, min = o.min ?? 5, max = o.max ?? 9;
+  const x = (i) => xs.length === 1 ? (W + pl - pr) / 2 : pl + 40 + i * ((W - pl - pr - 80) / (xs.length - 1));
+  const y = (v) => H - pb - ((v - min) / (max - min)) * (H - pb - pt);
+  let s = '';
+  for (let t = min; t <= max + 1e-9; t += (max - min) <= 3 ? .5 : 1) s += `<line x1="${pl}" x2="${W - pr + 30}" y1="${y(t)}" y2="${y(t)}" stroke="#EDF0F3"/><text x="${pl - 8}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="#949AAB">${f1(t)}</text>`;
+  xs.forEach((xx, i) => { s += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#696E7B">${xx}</text>`; });
+  series.forEach((se) => {
+    s += `<polyline points="${se.v.map((v, i) => `${x(i)},${y(v)}`).join(' ')}" fill="none" stroke="${se.c}" stroke-width="2.5" ${se.dash ? 'stroke-dasharray="6 5"' : ''}/>`;
+    se.v.forEach((v, i) => { s += `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="#fff" stroke="${se.c}" stroke-width="2.5"/><text x="${x(i)}" y="${y(v) + (se.below ? 18 : -10)}" text-anchor="middle" font-size="11.5" font-weight="900" fill="${se.c}">${f1(v)}</text>`; });
+  });
+  return `<div class="lg">${series.map((se) => `<span><i ${se.dash ? 'class="dash"' : `style="background:${se.c}"`}></i>${esc(se.l)}</span>`).join('')}</div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="width:100%;height:calc(100% - 24px);display:block">${s}</svg>`;
+}
+/* Tabela */
+function table(cols, rows, o = {}) {
+  return `<table class="mb-table ${o.cls || ''}"><thead><tr>${cols.map((c) => `<th class="${c.num ? 'num' : ''} ${c.cls || ''}">${c.t}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r) => `<tr>${r.map((v, i) => {
+      const c = cols[i], cell = v && typeof v === 'object' ? v : { v };
+      return `<td class="${c.num ? 'num' : ''} ${c.wrap ? 'wrap' : ''} ${c.cls || ''}" style="${cell.bg ? `background:${cell.bg};` : ''}${cell.fw ? 'font-weight:900;' : ''}">${cell.v ?? ''}</td>`;
+    }).join('')}</tr>`).join('')}</tbody></table>${o.more ? `<div class="more-rows">${o.more}</div>` : ''}`;
+}
+const mini = (v, max = 10) => `<span class="mini">${f1(v)}<i style="--w:${(v / max) * 100}%"></i></span>`;
+/* Formatação condicional: cor única por regra (alta e queda) e faixa de cor (mapa de calor) */
+const tint = (d) => ({ v: sg(d), bg: d >= .05 ? 'rgba(132,187,76,.22)' : d <= -.05 ? 'rgba(237,110,110,.22)' : '' });
+const HEAT = ['#F4A7A0', '#F8C98E', '#FBE7A1', '#C9E7B4', '#8FD0A0'];
+const heatNota = (v) => HEAT[[6, 6.5, 7.5, 8].filter((c) => v >= c).length];
+const heatDif = (d) => HEAT[[-.5, -.15, .15, .5].filter((c) => d >= c).length];
+
+const embed = (inner, tag = 'EMBED METABASE · 1 dashboard') => `<div class="embed"><span class="embed-tag">${tag}</span><div class="mb">${inner}<div class="powered"><i></i>Powered by Metabase</div></div></div>`;
+const grid = (cards) => `<div class="mb-grid">${cards.join('')}</div>`;
+const NOTA_F = () => ['F', `<b>Cartão de título "Filtros"</b> no lugar da barra do topo (ajuste de 10/12). Regra: <b>filtro que muda a aba inteira fica neste cartão</b>, na ordem da hierarquia dos dados (ano e recorte › regional › município › escola › eixo › componente › tema › público). <b>Filtro que muda só uma seção fica no título dela</b> (ajuste de 10/12): Componente em Eixos, Série no NPS e os do Comparar. O cartão de título aceita filtro desde o Metabase 56 e só filtra cartões da mesma aba. Não tem fundo nem borda: no gratuito não há caixa. Cada widget mostra o rótulo enquanto vazio e o valor depois da escolha; a documentação não diz se dá para fixar o rótulo. Na simulação, os filtros comuns mexem nos números fictícios, como no Metabase, onde cada filtro refaz as consultas dos cartões ligados a ele. <b>O cartão rola com a página</b>, como qualquer cartão; na rolagem, os filtros saem da vista. ${S.ok} ${S.t('T29')}`];
+/* Situação de cada apontamento: pendente quando depende de um teste (Txx) ou de uma decisão em aberto; resolvido nos demais */
+const situacao = (t) => /\bT\d{2}\b|decisão \d/.test(t) ? 'pen' : 'res';
+const notesBox = (items, titulo = 'Apontamentos desta aba') => { const all = usouFiltros ? [NOTA_F(), ...items] : items;
+  const nPen = all.filter(([, t]) => situacao(t) === 'pen').length, nRes = all.length - nPen;
+  return `<div class="notes-box"><div class="notes-hd"><h3>${titulo}</h3><span class="notes-count"><span class="sit res">${nRes} resolvido${nRes === 1 ? '' : 's'}</span> <span class="sit pen">${nPen} pendente${nPen === 1 ? '' : 's'}</span></span><span class="spacer"></span>
+    <button class="pins-toggle" id="pins" aria-pressed="${st.pins}">${ico(st.pins ? 'view' : 'view--off')}Marcadores na página: ${st.pins ? 'visíveis' : 'ocultos'}</button></div>
+    <ol>${all.map(([n, t]) => `<li><b>${n}</b><span><span class="sit ${situacao(t)}">${situacao(t) === 'pen' ? 'pendente' : 'resolvido'}</span> ${t}</span></li>`).join('')}</ol>
+  <div class="notes-legend"><span class="sit res">resolvido</span> decidido e feito, sem depender de nada · <span class="sit pen">pendente</span> depende de um teste (Txx) ou de uma decisão em aberto · <span class="st ok">documentado</span> está na documentação gratuita · <span class="st t">teste</span> não documentado, vai para a lista de testes · <span class="st no">não existe</span> · <span class="st site">site</span> feito no HTML do site, sem limite do Metabase</div></div>`; };
+const S = { ok: '<span class="st ok">documentado</span>', site: '<span class="st site">site</span>', no: '<span class="st no">não existe</span>', t: (x) => `<span class="st t">teste ${x}</span>` };
+const sobre = (sec) => `\nMais em Sobre os dados › ${sec}.`;
+
+/* =====================================================================
+   ABAS
+   ===================================================================== */
+const VIEWS = {};
+
+VIEWS.visao = () => {
+  const lv = lvR(), esc_ = st.nivel === 'escola' || !!escolaRec();
+  const [nota, ant] = lv.nota, R = lv.resp;
+  const donutCard = (title, n, base, faltaLbl, desc, pinN) => card({ w: 4, h: 4, title, desc, pin: pinN,
+    body: donut([{ l: 'Responderam', v: n, c: '#5B2BA8' }, { l: faltaLbl, v: Math.max(base - n, 0), c: '#E3E6EB', fg: '#4C5773' }]) });
+  const comps = todosComps().slice().sort((a, b) => b.nota - a.nota);
+  const top = comps.slice(0, 5), bot = comps.slice(-5).reverse();
+  const mudou = todosComps().map((c) => ({ ...c, d: r1(c.nota - c.ant) })).sort((a, b) => b.d - a.d);
+  const mud = [...mudou.slice(0, 3), ...mudou.slice(-3)];
+  const tabTop = (rows) => table([{ t: 'Componente · eixo' }, { t: 'Nota', num: 1 }, { t: 'vs Brasil', num: 1 }],
+    rows.map((c) => [`${c.nome}<br><span style="color:#949AAB;font-size:11px">${c.eixo}</span>`, mini(c.nota), tint(c.nota - c.br)]));
+  return embed(dataBar() + grid([
+    card({ w: 8, h: 5, pin: 1, title: 'Nota geral', desc: 'Resume as respostas de todos os públicos nos 4 eixos, de 0 a 10. Compare com o ano anterior e com o Brasil: não há faixa oficial de bom ou ruim.' + sobre('Nota geral'),
+      body: trend(nota, [['vs. ano anterior', ant], ['vs. Brasil', BR.nota]]) }),
+    heading({ w: 16, text: 'Quem respondeu', pin: 2 }),
+    donutCard('Estudantes', R.est[0], R.est[1], 'Faltaram', 'Respostas válidas de estudantes contra o total de matrículas. O mínimo por escola é 15% das matrículas.' + sobre('Quem respondeu')),
+    donutCard('Professores', R.prof[0], R.prof[1], 'Faltaram', 'Professores que responderam contra o quadro de professores. Mínimo de 3 por escola.' + sobre('Quem respondeu')),
+    donutCard('Equipe gestora', R.gest[0], R.gest[1], 'Faltaram', 'Direção, coordenação pedagógica e CAF. Mínimo de 1 resposta da direção por escola.' + sobre('Quem respondeu')),
+    card({ w: 4, h: 4, title: 'Escolas', desc: 'Escolas com respostas suficientes para entrar na conta. Socioeducativas e etapa mista ficam fora.' + sobre('Quem entra na conta'),
+      body: donut([{ l: 'Suficiente', v: R.esc[0], c: '#5B2BA8' }, { l: 'Abaixo', v: R.esc[1] - R.esc[0], c: '#F0A58F', fg: '#4C5773' }]) }),
+    heading({ text: 'Os 4 eixos', pin: 3 }),
+    ...[0, 1, 2, 3].map((i) => { const e = eixoData(i); return card({ w: 6, h: 4, title: e.nome, desc: `Nota do eixo ${e.nome}, de 0 a 10.` + sobre(e.nome), body: trend(e.nota, [['vs. ano anterior', e.ant], ['vs. Brasil', e.br]]) }); }),
+    heading({ text: 'O que mais pesa no resultado' }),
+    card({ w: 8, h: 6, title: 'Pontos fortes', desc: 'Os 5 componentes com maior nota no recorte. A coluna "vs Brasil" fica verde quando a nota está acima do Brasil.' + sobre('Pontos fortes e de atenção'), body: tabTop(top) }),
+    card({ w: 8, h: 6, title: 'Pontos de atenção', desc: 'Os 5 componentes com menor nota no recorte.' + sobre('Pontos fortes e de atenção'), body: tabTop(bot) }),
+    card({ w: 8, h: 6, pin: 4, title: 'O que mudou em relação ao ano anterior', desc: 'As 3 maiores altas e as 3 maiores quedas de componente, em pontos, contra o ano anterior.' + sobre('O que mudou'),
+      body: rowChart(mud.map((c) => ({ l: c.nome, v: [c.d > 0 ? c.d : null, c.d < 0 ? c.d : null] })), [{ l: 'Alta', c: '#12805C' }, { l: 'Queda', c: '#C8381A' }],
+        { min: -1, max: 1, lw: 130, fmt: (v) => sg(v), ticks: ['−1', '−0,5', '0', '+0,5', '+1'] }) }),
+  ]), 'EMBED METABASE · dashboard "Visão geral"') + notesBox([
+    ['G1', `Título e subtítulo da aba ("Como estamos?") saíram do dashboard. Moram no site, acima do embed, e mudam junto com a aba. ${S.site}`],
+    ['G2', `O (i) de cada cartão é a <b>descrição da pergunta</b>. Passe o mouse para ver. A documentação não diz se ele aparece no embed convidado. Vira o teste T27. Se não aparecer, sai, e o texto fica só em Sobre os dados, que já recebeu todos. ${S.t('T27')}`],
+    ['G3', `Rodapé de cartão <b>não existe</b> no Metabase. Cada cartão tem só título, (i) e menu. <b>Todo cartão de pergunta tem download</b> (.csv, .xlsx, .json e .png nos gráficos): vem ligado no convidado, e desligar é pago. A simulação mostra o ícone sempre; se no Metabase ele só aparece ao passar o mouse não é documentado (T27). A legenda é automática, no topo do gráfico. Textos de rodapé ("pp: pontos percentuais", "ordenado por") foram para o (i) e para Sobre os dados. ${S.no} ${S.t('T27')}`],
+    ['G4', `Os filtros de Regional, Município e Escola aparecem nos três níveis. A trava do token deixa uma opção só, mas o widget fica. Na escola, "Cuiabá" aparece duas vezes, como regional e como município. A simulação mostra só o valor no widget preenchido. A aparência exata do widget não é documentada. Saídas: esconder com <code>hidden-parameters</code>, ou valores com prefixo ("DRE Cuiabá"). ${S.t('T20')}`],
+    ['1', `Nota geral virou <b>um cartão Trend</b>: número grande com "vs. ano anterior" e "vs. Brasil" embaixo. A barra contra o Brasil saiu, porque um cartão só tem um gráfico. O destaque vem do tamanho: o número cresce com o cartão. Não há cor de fundo de cartão no gratuito. O Trend mostra a variação em %, com o valor de referência ao lado. Um rótulo próprio como "vs. Brasil" não é documentado. ${S.ok} ${S.t('T28')}`],
+    ['2', `Quem respondeu: <b>4 roscas, uma por cartão</b>, sob um título comum. Não cabe mais de uma rosca por cartão. O anel duplo (sunburst) cabe num cartão só, mas estudantes ocupariam 90% do anel. O centro mostra o <b>total</b> (as matrículas), não os respondentes. O número de respondentes aparece ao passar o mouse na fatia. Ícone não existe. ${S.ok}`],
+    ['3', `Os 4 eixos usam o mesmo Trend da nota geral. ${S.ok}`],
+    ['4', `"O que mudou <b>em relação ao ano anterior</b>": o título não fixa 2024. A regra vale para todos os cartões: a comparação do Trend é "período anterior", e o ano anda sozinho. Verde e vermelho vêm de duas séries ("Alta" e "Queda"). ${S.t('T26')}`],
+  ]);
+};
+
+VIEWS.eixos = () => {
+  const ei = EIXOS.findIndex((e) => e.nome === st.p.eixo), e = eixoData(ei);
+  const comps = compsDo(ei).slice().sort((a, b) => a.nota - b.nota);
+  const lv = lvR(), f = (st.nivel === 'escola' || escolaRec() ? .1 : st.nivel === 'regional' ? .29 : 1) * fRec();
+  const pubs = [['Estudantes', lv.resp.est[0], lv.resp.est[1]], ['Professores', lv.resp.prof[0], lv.resp.prof[1]], ['Equipe gestora', Math.round(lv.resp.gest[0] * .4), Math.round(lv.resp.gest[1] * .4)], ['Coord. pedagógica', Math.round(lv.resp.gest[0] * .35), Math.round(lv.resp.gest[1] * .4)], ['CAF', Math.max(1, Math.round(lv.resp.gest[0] * .08)), Math.round(lv.resp.gest[1] * .25)]];
+  const comp = st.p.comp && EIXOS[ei].comps.includes(st.p.comp) ? st.p.comp : null;
+  const temas = comp ? temasDo(comp) : EIXOS[ei].comps.flatMap((c) => temasDo(c)).sort((a, b) => a.nota - b.nota).slice(0, 6);
+  const pergs = (comp ? perguntasDo(comp) : EIXOS[ei].comps.flatMap((c) => perguntasDo(c))).sort((a, b) => a.nota - b.nota).slice(0, 5);
+  return embed(dataBar(['eixo'], { eixo: 1 }) + grid([
+    card({ w: 4, h: 5, title: 'Nota do eixo', desc: 'Junta as notas dos componentes deste eixo, de 0 a 10.' + sobre(e.nome), body: trend(e.nota, [['vs. ano anterior', e.ant], ['vs. Brasil', e.br]]) }),
+    heading({ w: 20, text: 'Quem respondeu este eixo', pin: 2 }),
+    ...pubs.map(([p, n, b]) => card({ w: 4, h: 4, title: p, desc: 'Pessoas deste público que responderam às perguntas do eixo, contra o total esperado. Abaixo de 5 respostas, o recorte por público fica oculto.' + sobre('Quem respondeu'),
+      body: donut([{ l: 'Responderam', v: n, c: '#5B2BA8' }, { l: 'Faltaram', v: Math.max(b - n, 1), c: '#E3E6EB', fg: '#4C5773' }]) })),
+    card({ w: 24, h: comps.length > 8 ? 7 : comps.length > 4 ? 5 : 4, title: `Componentes do eixo, da menor para a maior nota`, desc: 'Cada linha é um componente. As colunas de variação ficam verdes ou vermelhas pela formatação condicional.' + sobre('Componentes'),
+      body: table([{ t: 'Componente' }, { t: 'Nota', num: 1 }, { t: 'vs ano anterior', num: 1 }, { t: 'Brasil', num: 1 }, { t: 'vs Brasil', num: 1 }],
+        comps.map((c) => [c.nome, mini(c.nota), tint(c.nota - c.ant), f1(c.br), tint(c.nota - c.br)])) }),
+    heading({ text: 'Detalhe do componente', filters: param('comp', 3) }),
+    card({ w: 12, h: 6, title: comp ? `Temas de ${comp}` : 'Temas com menor nota no eixo', desc: 'Um componente se divide em temas. Barra roxa: nota do tema. Barra azul: Brasil.' + sobre('Temas'),
+      body: rowChart(temas.map((t) => ({ l: t.nome, v: [t.nota, t.br] })), [{ l: 'Nota', c: '#5B2BA8' }, { l: 'Brasil', c: '#0A7FA6' }], { lw: 180, ticks: ['0', '2', '4', '6', '8', '10'] }) }),
+    card({ w: 12, h: 6, title: comp ? `Perguntas com menor nota em ${comp}` : 'Perguntas com menor nota no eixo', desc: 'As perguntas com a nota mais baixa. Para ver todas, use a aba Explorar perguntas.' + sobre('Perguntas com menor nota'),
+      body: table([{ t: 'Pergunta', wrap: 1 }, { t: 'Quem responde' }, { t: 'Nota', num: 1 }], pergs.map((q) => [q.texto, q.quem, mini(q.nota)])) }),
+  ]), 'EMBED METABASE · dashboard "Eixos"') + notesBox([
+    ['1', `Seletor de eixo: <b>dentro do cartão "Filtros"</b>, depois de Escola, pela hierarquia dos dados. Sempre com valor e o 1º eixo como padrão. Filtro em cartão de título é gratuito desde a versão 56. Não é documentado se aparece no embed convidado. Plano B: botões no site. ${S.ok} ${S.t('T29')}`],
+    ['2', `Quem respondeu este eixo: 5 roscas, como na Visão geral. ${S.ok}`],
+    ['3', `Componente: no título <b>"Detalhe do componente"</b>, ao lado, porque só muda os 2 cartões dessa seção. Em cascata com o Eixo do cartão "Filtros": a cascata é ligação entre filtros e não depende de onde o widget fica. <b>Fica sem valor padrão</b>: um padrão fixo, como "Recursos Financeiros", some quando o eixo muda. Sem valor, os cartões mostram o eixo todo, como no v1. ${S.ok} ${S.t('T29')}`],
+    ['4', `Clicar numa linha da tabela para escolher o componente não funciona no convidado: o clique só abre URL. Por isso o seletor. ${S.no}`],
+  ]);
+};
+
+VIEWS.nps = () => {
+  const pub = st.p.pub, x = nps(pub), all = ['Estudantes', 'Professores', 'Equipe gestora'].map(nps);
+  const parts = [['Promotores (9 e 10)', 'P'], ['Neutros (7 e 8)', 'N'], ['Detratores (0 a 6)', 'D']];
+  const sat = SATISFACAO[pub];
+  const satRows = sat ? sat.map((it) => { const s = hash(it + pub + st.nivel); let a = [Math.round(20 + s * 25), Math.round(38 + s * 10)]; a.push(Math.round((100 - a[0] - a[1]) * .65)); a.push(100 - a[0] - a[1] - a[2]); return { l: it, v: a }; }).sort((a, b) => b.v[0] - a.v[0]) : [];
+  return embed(dataBar(['pub'], { pub: 1 }) + grid([
+    card({ w: 9, h: 4, pin: 2, title: `NPS · ${pub}`, desc: 'De 0 a 10, o quanto você recomendaria a escola. NPS = % de promotores menos % de detratores, de −100 a 100. As faixas são fixas.' + sobre('NPS'), body: gauge(x.nps) }),
+    card({ w: 5, h: 4, title: 'Variação do NPS', desc: 'O mesmo NPS do gauge, comparado com o ano anterior e com o Brasil. O gauge não mostra variação.' + sobre('NPS'),
+      body: trend(x.nps, [['vs. ano anterior', x.ant.nps], ['vs. Brasil', x.br.nps]], { fmt: (v) => String(Math.round(v)) }) }),
+    card({ w: 10, h: 4, title: 'Promotores, neutros e detratores por público', desc: 'Os 3 públicos lado a lado. Cada barra soma 100% de quem respondeu. Este cartão não muda com o botão de público.' + sobre('NPS'),
+      body: stack100(all.map((y) => ({ l: y.pub, v: [y.P, y.N, y.D] })), ['Promotores', 'Neutros', 'Detratores'], ['#12805C', '#C9C5D3', '#C8381A'], { lw: 110 }) }),
+    heading({ text: `Detalhe de ${pub}`, pin: 3, filters: param('serie', 5) }),
+    ...parts.map(([l, k]) => card({ w: 6, h: 4, title: l, desc: 'Parte de quem respondeu, em %. As variações também são em %. Pontos percentuais (pp) não aparecem no Trend.' + sobre('NPS'),
+      body: trend(x[k], [['vs. ano anterior', x.ant[k]], ['vs. Brasil', x.br[k]]], { fmt: (v) => String(Math.round(v)), suf: '%', inverte: k === 'D' }) })),
+    card({ w: 6, h: 4, title: 'Respostas', desc: 'Número de pessoas deste público que responderam à pergunta de recomendação.', body: `<div class="trend"><div class="val">${f0(x.n)}</div><div class="cmp">pessoas responderam</div></div>` }),
+    card({ w: 24, h: sat ? 7 : 3, pin: 4, title: `Satisfação por item · ${pub}`, empty: !sat, desc: 'Professores e equipe gestora avaliam aspectos da escola em 4 níveis. Estudantes não respondem estes itens.' + sobre('Satisfação'),
+      body: sat ? stack100(satRows, SAT_LBL, SAT_COR, { lw: 230 }) : '' }),
+  ]), 'EMBED METABASE · dashboard "NPS"') + notesBox([
+    ['1', `Público: <b>filtro no cartão "Filtros"</b>, depois de Escola (ajuste de 10/12; antes eram botões do site). Valor único, sempre com valor, Estudantes como padrão. Liga ao gauge, à variação, aos cartões de detalhe e à satisfação. A barra "por público" fica sem ligação e mostra os 3 sempre. Não recarrega o embed. ${S.ok}`],
+    ['2', `Gauge com rótulos: as 4 faixas têm nome e cor, e os cortes (−100, 0, 50, 75, 100) estão no arco. A documentação aceita rótulo opcional em cada faixa, mas não diz se aparece no gráfico. ${S.t('T30')}`],
+    ['3', `Promotores, neutros e detratores voltaram como <b>3 cartões Trend</b>, abaixo da barra por público, mais o número de respostas. Diferença do v1: a variação sai em %, não em pontos percentuais. Detratores com cor invertida: cair é bom. ${S.ok} ${S.t('T28')}`],
+    ['4', `Para Estudantes, a satisfação não tem dado. A opção "esconder o cartão sem resultado" tira o cartão. Aqui ele aparece com "Sem resultados" para mostrar o caso. ${S.ok} ${S.t('T31')}`],
+    ['5', `Série: no título "Detalhe de Estudantes", porque só muda essa seção. <b>Fica visível com qualquer público</b>: o Metabase não esconde um widget pelo valor de outro filtro. Com Professores ou Equipe gestora, não tem efeito. ${S.ok}`],
+  ]);
+};
+
+VIEWS.comparar = () => {
+  const sec = st.nivel === 'secretaria';
+  const so = NIVEIS[st.nivel].so, geo = (k, v) => so[k] || vazio(st.p[k]) || st.p[k] === v;
+  const pool = escolasR().filter((e) => (sec || e.reg === 'Cuiabá') && geo('regional', e.reg) && geo('municipio', e.mun) && geo('escola', e.nome));
+  const validas = pool.filter((e) => !e.abaixo);
+  const fb = fRec() * (escolaRec() ? 0 : 1), rb = recorte();
+  const bins = [5, 5.5, 6, 6.5, 7, 7.5, 8].map((a, i) => { const b = (sec ? [2, 4, 7, 9, 11, 5, 2] : [0, 1, 1, 2, 2, 1, 1])[i]; return { a, n: rb ? Math.round(b * fb * (.7 + hash(rb + i) * .6)) : b }; });
+  if (escolaRec()) { const g = pool[0]?.geral ?? 0; const bi = bins.findIndex((b) => g >= b.a && g < b.a + .5); if (bi >= 0) bins[bi].n = 1; }
+  const ei = st.p.cEixo ? EIXOS.findIndex((e) => e.nome === st.p.cEixo) : -1;
+  const dif = st.p.cValor !== 'Nota';
+  const busca = st.p.cBusca;
+  let linhas = pool.filter((e) => !busca || e.nome === busca);
+  const cell = (v, ref, abaixo) => abaixo ? { v: '·' } : dif ? { v: sg(v - ref), bg: heatDif(v - ref) } : { v: f1(v), bg: heatNota(v) };
+  let cols, rows;
+  if (ei < 0) {
+    cols = [{ t: 'Escola', cls: 'rh' }, { t: 'Município' }, { t: 'Respondentes', num: 1 }, { t: 'Geral', cls: 'hm' }, ...EIXOS.map((e) => ({ t: e.nome, cls: 'hm' }))];
+    rows = linhas.sort((a, b) => (a.abaixo - b.abaixo) || a.geral - b.geral).map((e) => [{ v: `<b>${e.nome}</b><br><span style="color:#949AAB;font-size:11px">INEP ${e.inep}</span>` }, e.mun, e.abaixo ? { v: `<span style="color:#C8381A;font-weight:900">${e.n}</span>` } : f0(e.n), cell(e.geral, BR.nota, e.abaixo), ...e.eixos.map((v, i) => cell(v, BR.eixos[i], e.abaixo))]);
+  } else {
+    const cs = compsDo(ei);
+    cols = [{ t: 'Escola', cls: 'rh' }, { t: 'Nota do eixo', cls: 'hm' }, ...cs.map((c) => ({ t: c.nome, cls: 'hm' }))];
+    rows = linhas.map((e) => [{ v: `<b>${e.nome}</b>` }, cell(e.eixos[ei], BR.eixos[ei], e.abaixo), ...cs.map((c) => cell(r1(clamp(c.nota + (hash(e.inep + c.nome) - .5) * 2, 4, 9.5)), c.br, e.abaixo))]);
+  }
+  const lado = st.p.cLado.slice(0, 4).map((n) => escolasR().find((e) => e.nome === n)).filter(Boolean);
+  const cats = ['Geral', ...EIXOS.map((e) => e.nome)];
+  const cores = ['#5B2BA8', '#E8912A', '#2E9E8F', '#B04FA8'];
+  return embed(dataBar() + grid([
+    card({ w: 24, h: 5, pin: 6, title: 'Como as escolas se distribuem pela nota geral', desc: 'Quantas escolas há em cada faixa de nota geral. A barra azul é a faixa onde está a média Brasil. As faixas só agrupam: não são níveis oficiais.' + sobre('Distribuição das escolas'),
+      body: colChart(bins.map((b) => `${f1(b.a)} a ${f1(b.a + .4)}`), [{ l: 'Escolas', c: '#5B2BA8', v: bins.map((b) => b.a === 7 ? null : b.n) }, { l: 'Faixa da média Brasil (7,2)', c: '#0A7FA6', v: bins.map((b) => b.a === 7 ? b.n : null) }],
+        { stacked: true, max: sec ? 12 : 3, ticks: sec ? [0, 4, 8, 12] : [0, 1, 2, 3], W: 1200, H: 170 }) }),
+    heading({ text: 'Comparar todas', filters: param('cBusca') + param('cEixo', 1) + param('cValor') }),
+    card({ w: 24, h: 9, pin: 2, title: ei < 0 ? `${sec ? 'Escolas da rede' : 'Escolas da regional'}: nota geral e eixos` : `Escolas × componentes de ${EIXOS[ei].nome}`,
+      desc: 'Cada célula é a nota, de 0 a 10, com cor do vermelho ao verde. Em "Diferença ao Brasil", o amarelo é a média Brasil. Escola abaixo do mínimo de respostas aparece sem nota.' + sobre('Como ler a tabela'),
+      body: table(cols, rows, { cls: 'pivot', more: `${validas.length} de ${pool.length} escolas acima do mínimo de respostas${sec ? ' · rolagem no cartão' : ''}` }) }),
+    ...(sec ? [card({ w: 24, h: 4, title: 'Regionais: nota geral e eixos', desc: 'A nota da regional usa as respostas de todas as escolas dela, e não a média das notas das escolas.' + sobre('Como ler a tabela'),
+      body: table([{ t: 'Regional', cls: 'rh' }, { t: 'Escolas', num: 1 }, { t: 'Geral', cls: 'hm' }, ...EIXOS.map((e) => ({ t: e.nome, cls: 'hm' }))],
+        REGIONAIS.filter(([r]) => vazio(st.p.regional) || st.p.regional === r).map(([r, n, g0, es0]) => { const g = r1(g0 + dRec('rg' + r, 1, false)), es = es0.map((v, i) => r1(v + dRec('rg' + r + i, 1, false))); return [{ v: `<b>${r}</b>` }, n, cell(g, BR.nota), ...es.map((v, i) => cell(v, BR.eixos[i]))]; }), { cls: 'pivot' }) })] : []),
+    heading({ text: 'Comparar lado a lado', filters: param('cLado', 3) }),
+    card({ w: 24, h: 7, title: 'Nota geral e eixos das escolas escolhidas, contra o Brasil', desc: 'Escolha até 4 escolas no filtro "Escolas", ao lado do título "Comparar lado a lado". Cada cor é uma escola. A barra azul é o Brasil.' + sobre('Comparar lado a lado'),
+      body: colChart(cats, [...lado.map((e, j) => ({ l: e.nome, c: cores[j], v: [e.geral, ...e.eixos] })), { l: 'Brasil', c: '#0A7FA6', v: [BR.nota, ...BR.eixos] }], { max: 10, ticks: [0, 2, 4, 6, 8, 10], W: 1200, H: 230, fmt: f1 }) }),
+  ]), 'EMBED METABASE · dashboard "Comparar"') + notesBox([
+    ['1', `A <b>árvore de seletores</b> fica no título "Comparar todas", porque só muda a tabela: "Buscar escola" › "Abrir eixo" › "Valor", pela hierarquia. Sem eixo, a tabela mostra geral e 4 eixos. Com um eixo, mostra os componentes dele, como o "expandir" do v1. "Valor" troca nota por diferença ao Brasil. ${S.ok} ${S.t('T29')}`],
+    ['2', `Mapa de calor por <b>formatação condicional</b>. Para as colunas mudarem com o eixo, é uma <b>tabela dinâmica</b> (pivot), que pinta as células por faixa. A tabela dinâmica não nasce de SQL: exige o construtor de consultas sobre uma tabela ou um model. A ordenação ao clicar no cabeçalho não é documentada no convidado. Por isso a ordem fixa: da menor para a maior nota. "Diferença ao Brasil" pede uma variável na consulta. ${S.ok} ${S.t('T22')}`],
+    ['3', `Novo: <b>comparar lado a lado</b>. Filtro de várias escolas ("Escolas", no título da seção) e barras agrupadas por eixo, com o Brasil. Responde ao "comparar a minha com aquela" sem rolar a tabela. ${S.ok}`],
+    ['4', `Plano B, se T22 ou T29 falharem: um componente próprio no site, em HTML, lendo os mesmos dados por uma API. Fica fora do Metabase e pede desenvolvimento. ${S.site}`],
+    ['5', `A escola não vê esta aba (decisão 2 em aberto). Para a regional, a tabela de regionais sai: teria uma linha só. ${S.site}`],
+    ['6', `Histograma: a linha tracejada do Brasil do v1 <b>não existe</b>. A linha de meta do Metabase é horizontal, no eixo da contagem, e não marca uma nota no eixo de baixo. Em vez dela, a faixa onde cai a média Brasil sai em outra cor, como segunda série calculada na consulta. O destaque "sua escola" saiu pelo mesmo motivo. ${S.no} → ${S.ok}`],
+  ]);
+};
+
+VIEWS.evolucao = () => {
+  const lv = lvR();
+  const linhas = [{ nome: 'Nota geral', v: [lv.nota[1], lv.nota[0]], br: [7.1, BR.nota] }, ...[0, 1, 2, 3].map((i) => { const e = eixoData(i); return { nome: e.nome, v: [e.ant, e.nota], br: [r1(e.br - .1), e.br] }; })];
+  return embed(dataBar([], { sem: ['ano'] }) + grid(linhas.flatMap((l, k) => [
+    card({ w: 5, h: 5, pin: k === 0 ? 1 : 0, title: l.nome, desc: 'Nota do ciclo mais recente, contra o ciclo anterior e o Brasil.' + sobre('Evolução'), body: trend(l.v[1], [['vs. ano anterior', l.v[0]], ['vs. Brasil', l.br[1]]]) }),
+    card({ w: 19, h: 5, pin: k === 0 ? 2 : 0, title: `${l.nome} ao longo dos ciclos`, desc: 'Nota de cada ciclo no mesmo recorte. A linha tracejada é o Brasil. A série começa em 2024.' + sobre('Evolução'),
+      body: lineChart(['2024', '2025'], [{ l: 'Recorte escolhido', c: '#5B2BA8', v: l.v }, { l: 'Brasil', c: '#0A7FA6', v: l.br, dash: true, below: true }], { min: 5.5, max: 8, W: 1000, H: 200 }) }),
+  ])), 'EMBED METABASE · dashboard "Evolução"') + notesBox([
+    ['1', `Evolução volta, a pedido: <b>nota geral e os 4 eixos, um abaixo do outro</b>. Cada linha repete o par Trend + gráfico de linha. Quem quer um eixo rola até ele. ${S.ok}`],
+    ['2', `Brasil em <b>linha tracejada</b>: o estilo é escolhido por série. Os valores aparecem nos pontos ("mostrar valores"). ${S.ok}`],
+    ['3', `O filtro Ano some nesta aba: a linha mostra todos os anos. Cada aba é um dashboard, e o widget só aparece se estiver ligado a um cartão. O site não leva o Ano para cá. ${S.ok}`],
+    ['4', `Com 2 ciclos, a linha tem 2 pontos. A ressalva "a regra mudou em 2025" vai no (i) e em Sobre os dados. ${S.site}`],
+    ['5', `Os filtros Etapa, Modalidade, Regional, Município e Escola refazem as 5 linhas para o recorte; a linha do Brasil não muda. A série se chama <b>"Recorte escolhido"</b>: o nome da série é fixo no cartão, e um mesmo dashboard atende os três níveis. "Sua escola" ou "Sua rede" ficaria errado quando a secretaria filtra uma escola. ${S.ok}`],
+  ]);
+};
+
+VIEWS.perguntas = () => {
+  const comp = st.p.qComp, tema = st.p.qTema, pubF = st.p.qPub;
+  const ei = EIXOS.findIndex((e) => e.nome === st.p.qEixo);
+  const compsList = comp ? [comp] : EIXOS[ei].comps;
+  let qs = compsList.flatMap((c) => perguntasDo(c, tema && TEMAS[c].includes(tema) ? tema : null).filter((q) => !tema || q.tema === tema));
+  if (pubF) qs = qs.filter((q) => q.quem.includes(pubF));
+  qs = qs.slice(0, 9);
+  const c = comp ? todosComps().find((x) => x.nome === comp) : null;
+  const temas = (comp ? temasDo(comp) : compsList.flatMap((x) => temasDo(x)).slice(0, 7)).filter((t) => !tema || t.nome === tema);
+  const pubs = ['Estudantes', 'Professores', 'Equipe gestora'].filter((p) => !pubF || p === pubF);
+  return embed(dataBar(['qEixo', 'qComp', 'qTema', 'qPub'], { qEixo: 1 }) + grid([
+    card({ w: 7, h: 4, title: comp ? 'Nota do componente' : 'Nota do eixo', desc: 'Nota do componente (ou do eixo, sem componente), contra o ano anterior e o Brasil.' + sobre('Nota do componente'),
+      body: c ? trend(c.nota, [['vs. ano anterior', c.ant], ['vs. Brasil', c.br]]) : (() => { const e = eixoData(ei); return trend(e.nota, [['vs. ano anterior', e.ant], ['vs. Brasil', e.br]]); })() }),
+    card({ w: 17, h: 4, title: 'Nota por tema', desc: 'Cada tema reúne algumas perguntas. Barra roxa: nota. Barra azul: Brasil.' + sobre('Temas'),
+      body: rowChart(temas.map((t) => ({ l: t.nome, v: [t.nota, t.br] })), [{ l: 'Nota', c: '#5B2BA8' }, { l: 'Brasil', c: '#0A7FA6' }], { lw: 150, ticks: ['0', '2', '4', '6', '8', '10'] }) }),
+    card({ w: 24, h: qs.length > 6 ? 7 : 5, pin: 2, title: 'Quem puxa a nota: nota por público', desc: 'Nota de cada pergunta separada por quem respondeu. Célula vazia: o público não responde a pergunta. Abaixo de 5 respostas, o recorte fica oculto.' + sobre('Público respondente'),
+      body: table([{ t: 'Pergunta', cls: 'rh', wrap: 1 }, ...pubs.map((p) => ({ t: p, cls: 'hm' }))], qs.map((q) => [{ v: q.texto }, ...pubs.map((p) => q.porPub[p] == null ? { v: '' } : { v: f1(q.porPub[p]), bg: heatNota(q.porPub[p]) })]), { cls: 'pivot' }) }),
+    card({ w: 24, h: qs.length > 6 ? 7 : 5, pin: 3, title: 'Como cada pergunta foi respondida', desc: 'Parte de quem escolheu cada alternativa. Cada barra soma 100%. Em múltipla escolha, a soma pode passar de 100%.' + sobre('Como ler as alternativas'),
+      body: stack100(qs.map((q) => ({ l: `${q.cod} · ${q.texto}`, v: q.dist })), ALTS, ALT_COR, { lw: 330 }) }),
+    card({ w: 24, h: qs.length > 6 ? 7 : 5, pin: 4, title: 'Perguntas', desc: 'Todas as perguntas do recorte, com quem responde, o peso na nota do componente e quantas pessoas responderam. Baixe em Excel pelo menu do cartão.' + sobre('Peso na nota'),
+      body: table([{ t: 'Código' }, { t: 'Pergunta', wrap: 1 }, { t: 'Tema' }, { t: 'Quem responde' }, { t: 'Peso', num: 1 }, { t: 'Nota', num: 1 }, { t: 'Respondentes', num: 1 }],
+        qs.map((q) => [q.cod, q.texto, q.tema, q.quem, q.peso + '%', { v: mini(q.nota), bg: q.nota < 6 ? 'rgba(237,110,110,.16)' : '' }, f0(q.n)])) }),
+  ]), 'EMBED METABASE · dashboard "Explorar perguntas"') + notesBox([
+    ['1', `Os filtros de dados são <b>os mesmos de todas as abas</b>, e os das perguntas entram no mesmo cartão "Filtros", depois de Escola: Eixo › Componente › Tema › Público, em cascata. O pedido de 08/12 de barra de dados <b>fixa</b> não é atendido: o cartão rola com a página (item F). São 10 widgets, em duas linhas no notebook. A documentação não diz como o cartão de título quebra os widgets que não cabem. ${S.ok} ${S.t('T29')}`],
+    ['2', `Novo, tabela dinâmica <b>pergunta × público</b> com mapa de calor: mostra quem puxa a nota. Substitui o alternador de público do v1. Ajuste de 10/12: a linha traz <b>a pergunta completa</b>, não o código, e o cartão ocupa uma linha só. A tabela dinâmica aceita a coluna de texto como linha. A documentação não diz se o texto longo quebra ou é cortado. ${S.ok} ${S.t('T32')}`],
+    ['3', `Distribuição por alternativa em barras 100% deitadas. A documentação fala de 100% em barra vertical, não na horizontal. ${S.t('T24')}`],
+    ['4', `"Sobre esta pergunta" saiu. Código, quem responde, peso e respondentes viraram colunas. Download em Excel pelo menu do cartão: no gratuito não dá para esconder o download. ${S.ok}`],
+    ['5', `Também saíram o alternador "% · média · N" e a linha que abria nas alternativas. Os três números estão em cartões diferentes na mesma tela. ${S.no}`],
+  ]);
+};
+
+/* ---------- Sobre os dados: central de ajuda em HTML ---------- */
+/* =====================================================================
+   SOBRE OS DADOS: verbetes didáticos.
+   Cada verbete: o que é (o), figura com passos numerados (fig), exemplo com números (ex),
+   atenção (at), lista de itens (chips) e, só com anotações, "A confirmar" (tbc).
+   As figuras usam os mesmos gráficos do painel, com dados de exemplo.
+   ===================================================================== */
+/* div, não section: as seções da ajuda têm espaçamento próprio que não pode vazar para o cartão */
+const fc = (title, body, h = 180, o = {}) => `<div class="dc fig-dc" style="height:${h}px${o.w ? `;width:${o.w}px` : ''}"><div class="dc-hd"><span class="dc-title">${esc(title)}</span>${IC.info}${o.dl === false ? '' : `<span class="dc-menu" style="opacity:1">${IC.dl}</span>`}</div><div class="dc-body">${body}</div></div>`;
+const pinI = (n) => `<span class="fig-pin in">${n}</span>`;
+/* figura: palco à esquerda, passos à direita. pins: [[x%, y%], ...] na ordem dos passos */
+const fig = (stage, steps, o = {}) => `<div class="fig ${o.wide ? 'wide' : ''}"><div class="fig-stage" data-pins="${esc(JSON.stringify(o.pins || []))}">${stage}${(o.pins || []).map((p, i) => p ? `<span class="fig-pin" data-i="${i}">${i + 1}</span>` : '').join('')}</div>
+  ${steps.length ? `<ol class="fig-steps">${steps.map((s) => `<li><span>${s}</span></li>`).join('')}</ol>` : ''}</div>`;
+const chipsH = (xs) => `<div class="chips">${xs.map((x) => `<span>${x}</span>`).join('')}</div>`;
+
+const HELP = [
+  { id: 'ler', grupo: 'Comece aqui', titulo: 'Como ler o painel', sub: 'Para quem abre o painel pela primeira vez.',
+    intro: 'Comece por aqui. Estes verbetes explicam o que vale para todas as abas: como a pesquisa se organiza, como uma resposta vira nota e como ler números, cores e filtros.', itens: [
+    { t: 'Como a pesquisa se organiza', onde: 'Todas',
+      o: 'A PADI avalia a escola em quatro níveis, do mais amplo ao mais detalhado. Cada nível se divide no seguinte.',
+      fig: () => fig(`<div class="tree">
+          <div class="tree-l">${pinI(1)}<b>Eixo</b><span>4 no total</span><em>Condição de Operação</em></div>
+          <div class="tree-l">${pinI(2)}<b>Componente</b><span>24 no total</span><em>Alimentação Escolar</em></div>
+          <div class="tree-l">${pinI(3)}<b>Tema</b><span>2 a 4 por componente</span><em>Qualidade das refeições</em></div>
+          <div class="tree-l">${pinI(4)}<b>Pergunta</b><span>algumas por tema</span><em>"Como você avalia a qualidade das refeições na sua escola?"</em></div></div>`,
+        ['<b>Eixo</b>: a grande área avaliada. As abas Visão geral e Evolução mostram a nota de cada um.',
+         '<b>Componente</b>: uma parte do eixo. A aba Eixos lista os componentes do eixo escolhido.',
+         '<b>Tema</b>: reúne perguntas parecidas dentro do componente.',
+         '<b>Pergunta</b>: o que cada pessoa respondeu. A aba Explorar perguntas desce até aqui.']),
+      ex: 'A nota do eixo Condição de Operação junta as notas dos seus 6 componentes. A nota de Alimentação Escolar junta as notas dos seus temas, e cada tema junta as notas das suas perguntas.',
+      tbc: 'No instrumento, o nível "tema" se chama "elemento". "Tema" é o nome usado no painel.' },
+    { t: 'De resposta a nota', onde: 'Todas',
+      o: 'Cada alternativa vale uma pontuação. A nota da pergunta é a pontuação média dividida pela máxima, vezes 10.',
+      fig: () => fig(`<div class="calc">
+          <div class="calc-q">"A escola garante a oferta diária de refeições."</div>
+          <table class="calc-t"><tr><th>Alternativa</th><th>Pontos</th><th>Respostas</th></tr>
+            ${[['Concordo totalmente', 4, 50], ['Concordo', 3, 30], ['Nem concordo nem discordo', 2, 10], ['Discordo', 1, 6], ['Discordo totalmente', 0, 4]].map(([a, p, n], i) => `<tr><td><i style="background:${ALT_COR[i]}"></i>${a}</td><td>${p}</td><td>${n}</td></tr>`).join('')}</table>
+          <div class="calc-r">${pinI(1)}Média: (50×4 + 30×3 + 10×2 + 6×1 + 4×0) ÷ 100 = <b>3,16 pontos</b></div>
+          <div class="calc-r">${pinI(2)}Nota: 3,16 ÷ 4 × 10 = <b class="big">7,9</b></div></div>`,
+        ['Some os pontos de todas as respostas e divida pelo número de respostas. Esse é o resultado médio da pergunta.',
+         'Divida pela pontuação máxima (aqui, 4) e multiplique por 10. Assim toda pergunta vira uma nota de 0 a 10, mesmo com escalas diferentes.']),
+      at: 'Notas de componente, eixo e nota geral juntam as notas das perguntas. O peso de cada pergunta está em "Peso na nota".',
+      tbc: 'A confirmar: a pontuação de cada alternativa e o peso de cada público.' },
+    { t: 'Escala e polaridade', onde: 'Todas',
+      o: 'Todas as notas vão de 0 a 10, e 10 é sempre a melhor situação.',
+      fig: () => fig(`<div class="scale"><div class="scale-bar">${HEAT.map((c) => `<i style="background:${c}"></i>`).join('')}</div>
+          <div class="scale-ticks"><span>0</span><span>6,0</span><span>6,5</span><span>7,5</span><span>8,0</span><span>10</span></div>
+          <div class="scale-ends"><span>${pinI(1)}pior</span><span>melhor${pinI(2)}</span></div>
+          <div class="polar">${pinI(3)}<div><b>"Falta água na escola?"</b><br>"Nunca" vale 10. "Sempre" vale 0.</div></div></div>`,
+        ['Perto de 0: a situação está ruim naquele ponto.',
+         'Perto de 10: a situação está boa. As cores das tabelas seguem esta escala, do vermelho ao verde.',
+         'Em perguntas sobre problemas, a pontuação é invertida. Assim, 10 continua querendo dizer "melhor": o problema não acontece.']),
+      at: 'Os cortes de cor (6,0, 6,5, 7,5 e 8,0) só ajudam a ler as tabelas. Não são faixas oficiais de "bom" ou "ruim".',
+      tbc: 'A confirmar: se a polaridade foi unificada em todo o instrumento.' },
+    { t: 'Recorte', onde: 'Todas',
+      o: 'É o conjunto de escolas que os números mostram. Começa no seu nível de acesso e fica menor a cada filtro escolhido.',
+      fig: () => fig(`<div class="nest"><div class="nest-a">${pinI(1)}<b>Rede estadual</b> todas as escolas
+          <div class="nest-b"><b>Regional Cuiabá</b> 14 escolas
+          <div class="nest-c">${pinI(2)}<b>EF2 Integral · Várzea Grande</b> 2 escolas</div></div></div></div>`,
+        ['O seu login define o nível: rede, regional ou escola. Uma regional não vê outra regional, e o nível não muda pelos filtros.',
+         'Os filtros recortam dentro do seu nível. Cada filtro a mais deixa o grupo menor, e todos os cartões da aba passam a falar só desse grupo.']),
+      ex: 'Na secretaria, escolher Regional "Cuiabá" e Município "Várzea Grande" faz a nota geral, os eixos e as tabelas mostrarem só as escolas de Várzea Grande. Na aba Evolução, essa linha se chama "Recorte escolhido".' },
+    { t: 'Filtros', onde: 'Todas',
+      o: 'Os filtros ficam em dois lugares: no cartão "Filtros", no topo da aba, e ao lado do título de algumas partes da aba.',
+      fig: () => fig(`<div class="fx">
+          <div class="fx-row"><h4>Filtros</h4>
+            <span class="mb-param set">2025</span><span class="mb-param set">EF2 Integral</span><span class="mb-param">Modalidade ${IC.chev || ''}</span>${pinI(1)}
+            <span class="mb-param set lock">Cuiabá</span>${pinI(2)}
+            <span class="mb-param set">Condição de Operação</span>${pinI(3)}</div>
+          <div class="fx-sep">⋮ cartões da aba</div>
+          <div class="fx-row"><h4>Detalhe do componente</h4><span class="mb-param">Componente</span>${pinI(4)}</div></div>`,
+        ['<b>Filtros comuns</b>: ano, etapa, modalidade, regional, município e escola. Estão em todas as abas e mudam a aba inteira.',
+         '<b>Filtro fixo</b>: o que o seu nível de acesso define já vem preenchido e não abre. Numa escola, regional, município e escola ficam fixos.',
+         '<b>Filtros da aba</b>: entram no mesmo cartão, depois dos comuns, como Eixo, Público ou Tema.',
+         '<b>Filtro de uma parte</b>: fica ao lado do título dessa parte e só muda os cartões logo abaixo dele.']),
+      at: 'O widget mostra o nome do filtro enquanto está vazio e o valor escolhido depois. Passe o mouse para ver o nome. O cartão Filtros rola com a página: para trocar um filtro, volte ao topo.' },
+    { t: 'Variação contra o ano anterior', onde: 'Todas',
+      o: 'Compara a nota deste ciclo com a do ciclo anterior, no mesmo recorte. A mudança aparece em porcentagem.',
+      fig: () => fig(fc('Nota geral', trend(7.1, [['vs. ano anterior', 6.8], ['vs. Brasil', 7.2]]), 190, { dl: false }),
+        ['A nota deste ciclo.', 'A seta e a porcentagem dizem quanto a nota mudou em relação ao valor anterior.', 'O valor de comparação aparece no fim da linha.'],
+        { pins: [['.trend .val', 'l'], ['.cmp:nth-child(2) b', 'l'], ['.cmp:nth-child(2) em', 'r']] }),
+      ex: 'A nota foi de 6,8 para 7,1. A diferença é 0,3 ponto. Em porcentagem: 0,3 ÷ 6,8 = 4,4%. O painel mostra "▲ 4,4% vs. ano anterior: 6,8".',
+      at: 'Porcentagem não é ponto. "Subiu 4,4%" quer dizer 4,4% a mais do que o valor anterior, e não 4,4 pontos na escala de 0 a 10. A série começa em 2024: não há 2023 comparável.',
+      tbc: 'A confirmar: se a comparação considera só as mesmas escolas nos dois anos.' },
+    { t: 'Média Brasil', onde: 'Todas',
+      o: 'Nota de todas as escolas participantes do país, na mesma etapa e no mesmo ano. Serve de régua para comparar.',
+      fig: () => fig(fc('Nota por eixo', rowChart([{ l: 'Condição de Operação', v: [6.4, 6.7] }, { l: 'Execução do Modelo', v: [7.3, 7.1] }], [{ l: 'Nota', c: '#5B2BA8' }, { l: 'Brasil', c: '#0A7FA6' }], { lw: 140, ticks: ['0', '2', '4', '6', '8', '10'] }), 170, { dl: false }),
+        ['Roxo é sempre o seu recorte.', 'Azul é sempre o Brasil. Em gráficos de linha, o Brasil vem tracejado.'],
+        { pins: [['.rc-row:nth-child(1) .rc-bar:nth-child(1)', 'c'], ['.rc-row:nth-child(2) .rc-bar:nth-child(2)', 'c']] }),
+      ex: 'Condição de Operação: 6,4 contra 6,7 do Brasil. O recorte está 0,3 ponto abaixo da média do país.',
+      at: 'A média Brasil não muda com os seus filtros nem com o seu nível de acesso. Só fica pronta quando a coleta fecha em todos os estados.',
+      tbc: 'A confirmar: se respeita o filtro de modalidade.' },
+    { t: 'Setas e cores', onde: 'Todas',
+      o: 'Verde é melhora, vermelho é piora. A cor sempre vem com uma seta ou um sinal, para não depender só dela.',
+      fig: () => fig(`<div class="sig">
+          <div>${pinI(1)}<b class="up">${IC.up} 4,4%</b> subiu</div><div><b class="down">${IC.down} 2,1%</b> caiu</div><div><b class="flat">Sem mudança</b></div>
+          <div class="sig-t">${pinI(2)}<span style="background:rgba(132,187,76,.22)">+0,4</span><span style="background:rgba(237,110,110,.22)">−0,3</span><span>0,0</span></div>
+          <div class="sig-t">${pinI(3)}${HEAT.map((c, i) => `<span style="background:${c}">${['5,8', '6,3', '7,0', '7,8', '8,4'][i]}</span>`).join('')}</div>
+          <div>${pinI(4)}<b class="up">${IC.down} 3,0%</b> detratores</div></div>`,
+        ['Nos números grandes: seta para cima em verde subiu, seta para baixo em vermelho caiu.',
+         'Nas colunas de diferença: célula verde com sinal + está acima da referência; vermelha com sinal − está abaixo.',
+         'Nos mapas de calor: a cor acompanha a nota, do vermelho (baixa) ao verde (alta).',
+         'Quando cair é bom, a cor se inverte. Em detratores do NPS, uma queda aparece em verde.']) },
+    { t: 'Baixar os dados', onde: 'Todas',
+      o: 'Todo cartão de gráfico ou tabela pode ser baixado. O arquivo traz os números do recorte que está na tela.',
+      fig: () => fig(fc('Componentes do eixo', table([{ t: 'Componente' }, { t: 'Nota', num: 1 }], [['Infraestrutura', '6,0'], ['Tempo na Escola', '6,3']]), 170),
+        ['Passe o mouse sobre o cartão. No canto de cima, à direita, aparece o botão de baixar.', 'Escolha o formato: .xlsx abre no Excel, .csv em qualquer planilha, .json serve para sistemas. Gráficos também baixam como imagem .png.'],
+        { pins: [['.dc-menu', 'l']] }),
+      at: 'O arquivo baixado segue os filtros escolhidos. Confira o recorte antes de baixar.' },
+  ] },
+  { id: 'visao', grupo: 'Abas', titulo: 'Visão geral', sub: '"Como estamos?"',
+    intro: 'Mostra o resultado do recorte em uma tela: a nota geral, quem respondeu, os 4 eixos, os componentes mais fortes e mais fracos e o que mudou desde o ano anterior.', itens: [
+    { t: 'Nota geral', onde: 'Visão geral',
+      o: 'Resume as respostas de todos os públicos nos 4 eixos em uma nota de 0 a 10.',
+      fig: () => fig(fc('Nota geral', trend(6.9, [['vs. ano anterior', 6.8], ['vs. Brasil', 7.2]]), 190),
+        ['A nota geral do recorte, neste ciclo.', 'Quanto mudou desde o ano anterior, em %.', 'A distância para a média Brasil, em %.'],
+        { pins: [['.trend .val', 'l'], ['.cmp:nth-child(2) b', 'l'], ['.cmp:nth-child(3) b', 'l']] }),
+      ex: '6,9 com "▲ 1,5% vs. ano anterior: 6,8" e "▼ 4,2% vs. Brasil: 7,2": a nota subiu um pouco, mas ainda está abaixo do país.',
+      at: 'Não existe faixa oficial de "bom" ou "ruim". Compare com o Brasil e com o ano anterior. As médias partem de cada respondente, e não da média das escolas.',
+      tbc: 'A confirmar: o peso de cada eixo e de cada público na nota geral.' },
+    { t: 'Quem respondeu', onde: 'Visão geral · Eixos',
+      o: 'Uma rosca por público mostra quantas pessoas responderam, contra o total esperado.',
+      fig: () => fig(fc('Estudantes', donut([{ l: 'Responderam', v: 14272, c: '#5B2BA8' }, { l: 'Faltaram', v: 3794, c: '#E3E6EB', fg: '#4C5773' }]), 212, { w: 205 }),
+        ['Roxo: quem respondeu, com a porcentagem na fatia.', 'Cinza: quem faltou responder.', 'No centro, o total esperado: matrículas, para estudantes; quadro, para professores.'],
+        { pins: [['.lg span:nth-child(1)', 'l'], ['.lg span:nth-child(2)', 'r'], ['svg text:nth-last-of-type(2)', 'r']], w: 300 }),
+      ex: '14.272 estudantes responderam, de 18.066 matriculados: 79%. Passe o mouse na fatia para ver o número exato.',
+      at: 'Uma escola só entra na conta com um mínimo de respostas em cada público. Veja "Mínimo de respostas".',
+      tbc: 'A confirmar: 15% ou 30% para estudantes; 3 ou 5 para professores.' },
+    { t: 'Pontos fortes e de atenção', onde: 'Visão geral',
+      o: 'Os 5 componentes com maior nota (pontos fortes) e os 5 com menor nota (pontos de atenção) no recorte.',
+      fig: () => fig(fc('Pontos de atenção', table([{ t: 'Componente' }, { t: 'Eixo' }, { t: 'Nota', num: 1 }, { t: 'vs Brasil', num: 1 }],
+          [['Recursos Financeiros', 'Condição de Operação', mini(5.6), tint(-.7)], ['Infraestrutura', 'Condição de Operação', mini(6.0), tint(-.5)], ['Tempo na Escola', 'Condição de Operação', mini(6.3), tint(.1)]]), 170),
+        ['O componente.', 'O eixo de onde ele vem.', 'A nota, com uma barrinha para comparar de relance.', 'A diferença para o Brasil, em pontos. Verde: acima. Vermelho: abaixo.'],
+        { pins: [['thead th:nth-child(1)', 't'], ['thead th:nth-child(2)', 't'], ['thead th:nth-child(3)', 't'], ['thead th:nth-child(4)', 't']], wide: true }),
+      ex: 'Recursos Financeiros tem 5,6, e o Brasil tem 6,3: a célula mostra −0,7 em vermelho.' },
+    { t: 'O que mudou', onde: 'Visão geral',
+      o: 'As 3 maiores altas e as 3 maiores quedas de componente desde o ano anterior, em pontos.',
+      fig: () => fig(fc('O que mudou em relação ao ano anterior', rowChart([{ l: 'Tutoria', v: [.6, null] }, { l: 'Eletivas', v: [.4, null] }, { l: 'Infraestrutura', v: [null, -.5] }], [{ l: 'Alta', c: '#12805C' }, { l: 'Queda', c: '#C8381A' }], { min: -1, max: 1, lw: 110, fmt: (v) => sg(v), ticks: ['−1', '−0,5', '0', '+0,5', '+1'] }), 170),
+        ['A linha do meio é o zero: nada mudou.', 'Barra verde para a direita: o componente subiu.', 'Barra vermelha para a esquerda: caiu.'],
+        { pins: [['.rc-axis div span:nth-child(3)', 'b'], ['.rc-row:nth-child(1) .rc-bar', 'c'], ['.rc-row:nth-child(3) .rc-bar', 'c']] }),
+      ex: 'Tutoria "+0,6": foi, por exemplo, de 6,8 para 7,4.',
+      at: 'A nota da PADI varia pouco de um ano para outro, e não há regra oficial do que é uma mudança grande. Aqui a mudança está em pontos, não em %.' },
+  ] },
+  { id: 'eixos', grupo: 'Abas', titulo: 'Eixos', sub: '"Onde está o problema?"',
+    intro: 'Escolha um eixo no cartão Filtros. A primeira parte mostra a nota do eixo, quem respondeu e a tabela de componentes. A segunda parte, "Detalhe do componente", desce até os temas e as perguntas.', itens: [
+    { t: 'Condição de Operação', onde: 'Eixos', o: 'O que a escola tem para funcionar em tempo integral.', chips: EIXOS[0].comps },
+    { t: 'Execução do Modelo', onde: 'Eixos', o: 'Se as práticas do ensino integral acontecem na escola.', chips: EIXOS[1].comps },
+    { t: 'Gestão Escolar', onde: 'Eixos', o: 'Se a gestão acompanha a escola no dia a dia.', chips: EIXOS[2].comps },
+    { t: 'Percepção da Escola', onde: 'Eixos', o: 'Como os públicos percebem a escola.', chips: EIXOS[3].comps },
+    { t: 'Componentes', onde: 'Eixos',
+      o: 'A tabela lista os componentes do eixo escolhido, da menor para a maior nota.',
+      fig: () => fig(fc('Componentes do eixo, da menor para a maior nota', table([{ t: 'Componente' }, { t: 'Nota', num: 1 }, { t: 'vs ano anterior', num: 1 }, { t: 'Brasil', num: 1 }, { t: 'vs Brasil', num: 1 }],
+          [['Oferta de Insumos', mini(5.7), tint(.5), '6,4', tint(-.7)], ['Infraestrutura', mini(6.0), tint(-.3), '6,5', tint(-.5)], ['Recursos Financeiros', mini(7.0), tint(.6), '7,2', tint(-.2)]]), 170),
+        ['O primeiro da lista é o que mais precisa de atenção.', 'A diferença para o ano anterior, em pontos.', 'A nota do Brasil e a diferença para ela.', 'Para ver temas e perguntas de um componente, escolha-o no filtro "Componente", ao lado do título "Detalhe do componente", mais abaixo.'],
+        { pins: [['tbody tr:nth-child(1) td:nth-child(1)', 'l'], ['thead th:nth-child(3)', 't'], ['thead th:nth-child(5)', 't']], wide: true }),
+      tbc: 'A confirmar: o peso de cada componente na nota do eixo.' },
+    { t: 'Temas', onde: 'Eixos · Explorar perguntas',
+      o: 'Cada componente se divide em temas. O gráfico compara a nota de cada tema com a do Brasil.',
+      fig: () => fig(fc('Temas de Alimentação Escolar', rowChart([{ l: 'Oferta diária', v: [6.9, 7.8] }, { l: 'Qualidade', v: [7.8, 7.1] }, { l: 'Refeitório', v: [7.6, 7.6] }], [{ l: 'Nota', c: '#5B2BA8' }, { l: 'Brasil', c: '#0A7FA6' }], { lw: 90, ticks: ['0', '2', '4', '6', '8', '10'] }), 230),
+        ['Barra roxa: nota do tema no recorte.', 'Barra azul logo abaixo: o mesmo tema no Brasil.', 'Barra roxa menor que a azul: o tema está abaixo do país.'],
+        { pins: [['.rc-row:nth-child(1) .rc-bar:nth-child(1)', 'c'], ['.rc-row:nth-child(2) .rc-bar:nth-child(2)', 'c'], ['.rc-row:nth-child(1) .rc-lbl', 'l']] }),
+      ex: '"Oferta diária": 6,9 contra 7,8 do Brasil. É o tema que puxa Alimentação Escolar para baixo.' },
+    { t: 'Perguntas com menor nota', onde: 'Eixos',
+      o: 'As perguntas com a nota mais baixa no componente escolhido, ou no eixo todo quando nenhum componente está escolhido.',
+      fig: () => fig(fc('Perguntas com menor nota', table([{ t: 'Pergunta', wrap: 1 }, { t: 'Quem responde' }, { t: 'Nota', num: 1 }],
+          [['A escola garante oferta diária de refeições ao longo do ano.', 'Professores, Equipe gestora', mini(5.0)], ['Como você avalia a qualidade das refeições?', 'Equipe gestora', mini(5.1)]]), 160),
+        ['A pergunta, por extenso.', 'Quais públicos respondem a ela.', 'A nota da pergunta. Veja como ela é calculada em "De resposta a nota".'],
+        { pins: [['thead th:nth-child(1)', 't'], ['thead th:nth-child(2)', 't'], ['thead th:nth-child(3)', 't']], wide: true }) },
+  ] },
+  { id: 'nps', grupo: 'Abas', titulo: 'NPS e satisfação', sub: '"Eles recomendariam a escola?"',
+    intro: 'Escolha o público no filtro Público, no cartão Filtros. A aba mostra o NPS desse público, a comparação entre públicos e o detalhe de promotores, neutros e detratores.', itens: [
+    { t: 'NPS', onde: 'NPS',
+      o: 'Mede o quanto as pessoas recomendariam a escola. Vai de −100 a 100.',
+      fig: () => fig(`<div class="npsx"><div class="npsx-q">"De 0 a 10, o quanto você recomendaria esta escola?"</div>
+          <div class="npsx-s">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<span class="${n <= 6 ? 'd' : n <= 8 ? 'n' : 'p'}">${n}</span>`).join('')}</div>
+          <div class="npsx-g"><span class="d" style="flex:7">${pinI(1)}Detratores · 25%</span><span class="n" style="flex:2">Neutros · 30%</span><span class="p" style="flex:2">${pinI(2)}Promotores · 45%</span></div>
+          <div class="calc-r">${pinI(3)}NPS = 45% − 25% = <b class="big">20</b></div></div>`,
+        ['Quem dá de 0 a 6 é <b>detrator</b>: não recomendaria.', 'Quem dá 9 ou 10 é <b>promotor</b>: recomendaria. Quem dá 7 ou 8 é neutro e não entra na conta.', 'NPS é o % de promotores menos o % de detratores.']),
+      ex: 'De 100 estudantes, 45 deram 9 ou 10, 30 deram 7 ou 8 e 25 deram de 0 a 6. NPS = 45 − 25 = 20.',
+      at: 'O NPS não é uma nota de 0 a 10. Com mais detratores do que promotores, ele fica negativo.',
+      tbc: 'A confirmar com a Visagio: os cortes 9-10, 7-8 e 0-6.' },
+    { t: 'Faixas do NPS', onde: 'NPS',
+      o: 'O gauge mostra o NPS sobre quatro faixas fixas, iguais para todos os públicos.',
+      fig: () => fig(fc('NPS · Estudantes', gauge(20), 200, { dl: false }),
+        ['A agulha e o número: o NPS do público escolhido.', 'Cada cor é uma faixa: Crítica (−100 a 0), Aperfeiçoamento (0 a 50), Qualidade (50 a 75) e Excelência (75 a 100).', 'Os números no arco são os cortes entre as faixas.'],
+        { pins: [['svg > text:last-of-type', 'r'], ['svg > text:nth-of-type(1)', 'l'], ['svg > text:nth-of-type(7)', 'r']], w: 420 }),
+      ex: 'NPS 20 cai na faixa Aperfeiçoamento.' },
+    { t: 'Promotores, neutros e detratores', onde: 'NPS',
+      o: 'A barra por público mostra como as respostas se dividem. Cada barra soma 100%.',
+      fig: () => fig(fc('Promotores, neutros e detratores por público', stack100([{ l: 'Estudantes', v: [45, 30, 25] }, { l: 'Professores', v: [50, 26, 24] }, { l: 'Equipe gestora', v: [65, 21, 14] }], ['Promotores', 'Neutros', 'Detratores'], ['#12805C', '#C9C5D3', '#C8381A'], { lw: 100 }), 178),
+        ['Verde: promotores.', 'Cinza: neutros.', 'Vermelho: detratores. Quanto menor, melhor.'],
+        { pins: [['.rc-row:nth-child(1) .st-bar span:nth-child(1)', 'c'], ['.rc-row:nth-child(1) .st-bar span:nth-child(2)', 'c'], ['.rc-row:nth-child(1) .st-bar span:nth-child(3)', 'c']] }),
+      ex: 'Equipe gestora: 65% − 14% = NPS 51, na faixa Qualidade.',
+      at: 'Nos cartões de detalhe, a variação está em %: "subiu 5%" quer dizer 5% a mais do que o valor anterior, não 5 pontos percentuais. Em detratores, cair é bom e a cor fica verde. Com Estudantes, o filtro Série, ao lado do título "Detalhe de Estudantes", mostra uma série; com os outros públicos, ele não muda nada.' },
+    { t: 'Satisfação', onde: 'NPS',
+      o: 'Professores e equipe gestora avaliam aspectos da escola em quatro níveis, de "muito satisfeito" a "insatisfeito".',
+      fig: () => fig(fc('Satisfação por item · Professores', stack100([{ l: 'Atuação da gestão', v: [38, 40, 15, 7] }, { l: 'Carga de trabalho', v: [18, 37, 28, 17] }], SAT_LBL, SAT_COR, { lw: 120 }), 176),
+        ['Os dois tons de verde juntos mostram quem está satisfeito.', 'Os tons de vermelho mostram quem não está.'],
+        { pins: [['.rc-row:nth-child(1) .st-bar span:nth-child(1)', 'c'], ['.rc-row:nth-child(1) .st-bar span:nth-child(4)', 'c']] }),
+      ex: 'Carga de trabalho: 55% satisfeitos e 45% pouco satisfeitos ou insatisfeitos. É o item que mais pede atenção.',
+      at: 'Estudantes não respondem estes itens. Com Estudantes escolhido, o cartão some.',
+      tbc: 'A confirmar: se é o mesmo dado do componente Satisfação, e se o cartão some no embed (teste T31). Na simulação ele aparece com "Sem resultados".' },
+  ] },
+  { id: 'comparar', grupo: 'Abas', titulo: 'Comparar', sub: '"Quem priorizar?" Só secretaria e regional.',
+    intro: 'Mostra como as escolas se distribuem pela nota e compara uma a uma. Use para decidir onde agir primeiro.', itens: [
+    { t: 'Distribuição das escolas', onde: 'Comparar',
+      o: 'Quantas escolas há em cada faixa de nota geral.',
+      fig: () => fig(fc('Como as escolas se distribuem pela nota geral', colChart(['5,0', '5,5', '6,0', '6,5', '7,0', '7,5', '8,0'], [{ l: 'Escolas', c: '#5B2BA8', v: [2, 4, 7, 9, null, 5, 2] }, { l: 'Faixa da média Brasil', c: '#0A7FA6', v: [null, null, null, null, 11, null, null] }], { stacked: true, max: 12, ticks: [0, 4, 8, 12], W: 440, H: 170 }), 240),
+        ['Cada barra é uma faixa de nota. A altura é o número de escolas nela.', 'A barra azul é a faixa onde está a média Brasil.', 'Barras espalhadas: a rede é desigual. Barras juntas: as escolas são parecidas.'],
+        { pins: [['svg rect:nth-of-type(4)', 'c'], ['.lg span:nth-child(2)', 'r']] }),
+      ex: '9 escolas têm nota geral entre 6,5 e 6,9: logo abaixo da faixa do Brasil.',
+      at: 'As faixas só agrupam as escolas. Não são níveis oficiais.' },
+    { t: 'Como ler a tabela', onde: 'Comparar',
+      o: 'Cada linha é uma escola e cada coluna, uma nota. A cor ajuda a achar as notas baixas.',
+      fig: () => fig(fc('Escolas da regional: nota geral e eixos', table([{ t: 'Escola', cls: 'rh' }, { t: 'Respondentes', num: 1 }, { t: 'Geral', cls: 'hm' }, { t: 'Cond. Operação', cls: 'hm' }, { t: 'Gestão', cls: 'hm' }],
+          [[{ v: '<b>EE Exemplo 7</b>' }, '488', { v: '6,1', bg: heatNota(6.1) }, { v: '5,6', bg: heatNota(5.6) }, { v: '7,8', bg: heatNota(7.8) }], [{ v: '<b>EE Exemplo 31</b>' }, '612', { v: '7,6', bg: heatNota(7.6) }, { v: '7,0', bg: heatNota(7.0) }, { v: '8,3', bg: heatNota(8.3) }], [{ v: '<b>EE Exemplo 24</b>' }, { v: '<span style="color:#C8381A;font-weight:900">27</span>' }, { v: '·' }, { v: '·' }, { v: '·' }]], { cls: 'pivot' }), 190),
+        ['A escola.', 'A cor vai do vermelho (nota baixa) ao verde (nota alta). Leia a linha para achar o eixo mais fraco da escola.', 'Escola abaixo do mínimo de respostas fica sem nota, com o número de respondentes em vermelho.'],
+        { pins: [['tbody tr:nth-child(1) td:nth-child(1)', 'l'], ['thead th:nth-child(3)', 't'], ['tbody tr:nth-child(3) td:nth-child(2)', 'r']], wide: true }),
+      ex: 'Os filtros da tabela ficam ao lado do título "Comparar todas": "Buscar escola" acha uma escola; "Abrir eixo" troca as colunas pelos componentes de um eixo; "Valor" troca a nota pela diferença ao Brasil, e aí o amarelo é a média Brasil.',
+      at: 'A nota da regional usa as respostas de todas as escolas dela, e não a média das notas.',
+      tbc: 'Os cortes de cor servem para ler a tabela. As faixas oficiais (níveis de maturidade) estão pendentes com o ISG.' },
+    { t: 'Comparar lado a lado', onde: 'Comparar',
+      o: 'Coloca até 4 escolas uma ao lado da outra, na nota geral e nos 4 eixos, com o Brasil.',
+      fig: () => fig(fc('Nota geral e eixos das escolas escolhidas', colChart(['Geral', 'Cond. Op.', 'Execução'], [{ l: 'EE Exemplo 7', c: '#5B2BA8', v: [6.1, 5.6, 6.4] }, { l: 'EE Exemplo 31', c: '#E8912A', v: [7.6, 7.0, 7.9] }, { l: 'Brasil', c: '#0A7FA6', v: [7.2, 6.7, 7.1] }], { max: 10, ticks: [0, 5, 10], W: 440, H: 190, fmt: f1 }), 260),
+        ['Escolha as escolas no filtro "Escolas", ao lado do título "Comparar lado a lado".', 'Cada cor é uma escola. A barra azul é sempre o Brasil.', 'Compare as barras do mesmo grupo: é a mesma nota em escolas diferentes.'],
+        { pins: [null, ['.lg span:nth-child(1)', 'l']] }) },
+  ] },
+  { id: 'evolucao', grupo: 'Abas', titulo: 'Evolução', sub: '"Estamos melhorando?"',
+    intro: 'Mostra a nota de cada ciclo, para saber se o recorte melhora com o tempo. A nota geral vem primeiro; os 4 eixos vêm logo abaixo, um por linha.', itens: [
+    { t: 'Evolução', onde: 'Evolução',
+      o: 'Cada linha tem um número grande (o ciclo mais recente) e um gráfico com a nota de cada ciclo.',
+      fig: () => fig(fc('Nota geral ao longo dos ciclos', lineChart(['2024', '2025'], [{ l: 'Recorte escolhido', c: '#5B2BA8', v: [6.8, 6.9] }, { l: 'Brasil', c: '#0A7FA6', v: [7.1, 7.2], dash: true, below: true }], { min: 6, max: 8, W: 440, H: 170 }), 250),
+        ['Linha roxa: o "Recorte escolhido", com os filtros da aba.', 'Linha azul tracejada: o Brasil. Ela não muda com os filtros.', 'Cada ponto é um ciclo, com o valor escrito em cima.'],
+        { pins: [['.lg span:nth-child(1)', 'l'], ['.lg span:nth-child(2)', 'r'], ['.dc-body svg circle', 'r']] }),
+      ex: 'A linha roxa foi de 6,8 para 6,9 e a do Brasil de 7,1 para 7,2: o recorte melhorou, no mesmo ritmo do país, e a distância continua a mesma.',
+      at: 'Esta aba não tem filtro de ano: a linha já mostra todos os ciclos. A série começa em 2024, então há só 2 pontos.',
+      tbc: 'A regra de cálculo mudou em 2025. Confirmar com o ISG se 2024 e 2025 se comparam antes de usar para decisão.' },
+  ] },
+  { id: 'perguntas', grupo: 'Abas', titulo: 'Explorar perguntas', sub: '"Por que esta nota?"',
+    intro: 'Desce do eixo até as perguntas, para entender o que forma uma nota. Comece pelo Eixo e vá afinando com Componente, Tema e Público.', itens: [
+    { t: 'Descer até as perguntas', onde: 'Explorar perguntas',
+      o: 'Os filtros desta aba seguem a organização da pesquisa. Cada um só oferece as opções do anterior.',
+      fig: () => fig(`<div class="fx"><div class="fx-row"><h4>Filtros</h4><span class="lbl-x">comuns…</span>
+          <span class="mb-param set">Condição de Operação</span>${pinI(1)}<span class="arr">›</span>
+          <span class="mb-param set">Alimentação Escolar</span>${pinI(2)}<span class="arr">›</span>
+          <span class="mb-param">Tema</span>${pinI(3)}<span class="arr">›</span><span class="mb-param">Público</span>${pinI(4)}</div></div>`,
+        ['<b>Eixo</b>: sempre tem um escolhido.', '<b>Componente</b>: só mostra os componentes do eixo escolhido.', '<b>Tema</b>: opcional. Vazio, a aba mostra todos os temas do componente.', '<b>Público</b>: opcional. Escolha para ver só as perguntas feitas a estudantes, professores ou equipe gestora.']),
+      at: 'Os filtros de ano, etapa e local continuam valendo aqui.' },
+    { t: 'Público respondente', onde: 'Explorar perguntas',
+      o: 'A mesma pergunta pode ser feita a mais de um público. A tabela "Quem puxa a nota" mostra a nota de cada público lado a lado.',
+      fig: () => fig(fc('Quem puxa a nota: nota por público', table([{ t: 'Pergunta', cls: 'rh' }, { t: 'Estudantes', cls: 'hm' }, { t: 'Professores', cls: 'hm' }, { t: 'Equipe gestora', cls: 'hm' }],
+          [[{ v: 'A escola garante oferta diária de refeições.' }, { v: '6,9', bg: heatNota(6.9) }, { v: '7,5', bg: heatNota(7.5) }, { v: '' }], [{ v: 'Com que frequência a oferta acontece como planejado?' }, { v: '6,2', bg: heatNota(6.2) }, { v: '6,7', bg: heatNota(6.7) }, { v: '8,0', bg: heatNota(8.0) }]], { cls: 'pivot' }), 160),
+        ['A pergunta, por extenso.', 'A nota de cada público, com a cor da escala.', 'Célula vazia: aquele público não responde a pergunta.'],
+        { pins: [['tbody tr:nth-child(1) td:nth-child(1)', 'l'], ['tbody tr:nth-child(2) td:nth-child(2)', 'l'], ['tbody tr:nth-child(1) td:nth-child(4)', 'c']], wide: true }),
+      ex: 'Na segunda pergunta, estudantes dão 6,2 e a equipe gestora dá 8,0. Quem puxa a nota para baixo são os estudantes.',
+      at: 'Quando um público tem menos de 5 respostas, o resultado dele fica oculto para proteger o anonimato.' },
+    { t: 'Como ler as alternativas', onde: 'Explorar perguntas',
+      o: 'Mostra quantas pessoas escolheram cada alternativa de cada pergunta.',
+      fig: () => fig(fc('Como cada pergunta foi respondida', stack100([{ l: 'Oferta diária', v: [33, 32, 18, 12, 5] }], ALTS, ALT_COR, { lw: 90 }), 175),
+        ['Cada cor é uma alternativa, da mais positiva (verde escuro) à mais negativa (vermelho).', 'A barra soma 100% de quem respondeu.'],
+        { pins: [['.rc-row:nth-child(1) .st-bar span:nth-child(1)', 'c'], ['.rc-axis div span:nth-child(5)', 'l']] }),
+      ex: '33% concordam totalmente e 32% concordam: 65% veem a oferta como garantida.',
+      at: 'Em perguntas de múltipla escolha, a soma pode passar de 100%.' },
+    { t: 'Peso na nota', onde: 'Explorar perguntas',
+      o: 'Quanto cada pergunta conta na nota do componente. Pergunta com peso maior mexe mais na nota.',
+      fig: () => fig(`<div class="calc"><table class="calc-t"><tr><th>Pergunta</th><th>Peso</th><th>Nota</th><th>Peso × nota</th></tr>
+          <tr><td>Oferta diária</td><td>50%</td><td>6,9</td><td>3,45</td></tr><tr><td>Qualidade</td><td>30%</td><td>7,8</td><td>2,34</td></tr><tr><td>Refeitório</td><td>20%</td><td>7,6</td><td>1,52</td></tr></table>
+          <div class="calc-r">${pinI(1)}Nota do componente = 3,45 + 2,34 + 1,52 = <b class="big">7,3</b></div></div>`,
+        ['Multiplique a nota de cada pergunta pelo peso dela e some. Melhorar a pergunta de peso 50% mexe mais do que melhorar a de 20%.']),
+      ex: 'Exemplo ilustrativo, com pesos inventados.',
+      tbc: 'A confirmar: o peso real está no dicionário, ainda sem acesso. E03 sugeriu não mostrar o peso ao público externo.' },
+    { t: 'Nota do componente', onde: 'Explorar perguntas',
+      o: 'Junta as perguntas do componente escolhido numa nota de 0 a 10. Sem componente escolhido, mostra a nota do eixo.',
+      fig: () => fig(fc('Nota do componente', trend(7.1, [['vs. ano anterior', 7.0], ['vs. Brasil', 7.3]]), 170, { dl: false }), ['Lê-se como a "Nota geral": o número, a variação contra o ano anterior e a distância para o Brasil.'], { w: 320 }) },
+  ] },
+  { id: 'conta', grupo: 'Regras', titulo: 'Quem entra na conta', sub: 'Mínimos, anonimato e escolas fora do resultado.',
+    intro: 'Algumas regras decidem quais respostas e quais escolas entram nos números. Elas explicam por que um total pode não bater com outra lista.', itens: [
+    { t: 'Mínimo de respostas', onde: 'Todas',
+      o: 'Uma escola só entra no resultado com respostas suficientes em cada público.',
+      fig: () => fig(`<div class="rule">
+          <div><span>Estudantes</span><b>15% das matrículas</b><em class="ok">412 matrículas · 70 responderam · ✓</em></div>
+          <div><span>Professores</span><b>3 por escola</b><em class="ok">38 no quadro · 21 responderam · ✓</em></div>
+          <div><span>Direção</span><b>1 resposta</b><em class="no">nenhuma resposta · ✗</em></div>
+          <div class="rule-r">${pinI(1)}Resultado: a escola fica <b>fora da conta</b> neste ciclo.</div></div>`,
+        ['Basta um público abaixo do mínimo para a escola sair. Na aba Comparar, ela aparece sem nota, com o número de respondentes em vermelho.']),
+      tbc: 'A confirmar: 15% ou 30%; 3 ou 5.' },
+    { t: 'Por que alguns dados ficam ocultos', onde: 'Todas',
+      o: 'Quando poucas pessoas de um público respondem, mostrar o resultado identificaria quem respondeu.',
+      ex: 'Numa escola, só o diretor respondeu pela equipe gestora. Mostrar a nota da equipe gestora seria mostrar a resposta do diretor. Por isso, abaixo de 5 respostas, o resultado daquele público fica oculto, e a célula aparece vazia.',
+      tbc: 'A confirmar: o valor do mínimo.' },
+    { t: 'Escolas fora da conta', onde: 'Todas',
+      o: 'Algumas escolas ficam fora do resultado por regra. Por isso o total pode não bater com outras listas.',
+      chips: ['Socioeducativas', 'Etapa mista', 'Abaixo do mínimo de respostas'],
+      tbc: 'A confirmar: o critério exato de exclusão.' },
+  ] },
+  { id: 'glossario', grupo: 'Regras', titulo: 'Glossário', sub: 'Os termos do painel em uma linha.', itens: [
+    { t: 'Eixo', onde: 'Todas', o: 'Grande área avaliada pela PADI. São 4.' },
+    { t: 'Componente', onde: 'Todas', o: 'Parte de um eixo, como Tutoria ou Infraestrutura. São 24.' },
+    { t: 'Tema', onde: 'Todas', o: 'Parte de um componente, que reúne algumas perguntas.' },
+    { t: 'Ciclo', onde: 'Todas', o: 'Um ano de aplicação da pesquisa.' },
+    { t: 'Etapa', onde: 'Todas', o: 'EF2 Integral, EM Integral ou EM em transição. As notas só se comparam dentro da mesma etapa.' },
+    { t: 'Modalidade', onde: 'Todas', o: 'Tipo de programa da escola integral, como SIT ou PEI.' },
+    { t: 'CAF', onde: 'Todas', o: 'Coordenação administrativo-financeira. Em SP não existe.' },
+  ] },
+  { id: 'ajuda', grupo: 'Regras', titulo: 'Onde peço ajuda', sub: 'Acesso, dado e interpretação.', itens: [
+    { t: 'Acesso e login', onde: 'Todas', o: 'Problemas para entrar ou nível de acesso errado: fale com o ponto focal da sua secretaria.' },
+    { t: 'Dúvida sobre um número', onde: 'Todas', o: 'Envie ao canal de suporte da PADI com estas informações, para a resposta vir mais rápido:',
+      chips: ['A aba', 'O título do cartão', 'Os filtros escolhidos', 'O número que parece errado e o que você esperava'] },
+  ] },
+];
+/* Ícone de cada aba: o mesmo da seção dela em Sobre os dados */
+const TAB_IC = { visao: 'dashboard', eixos: 'roadmap', nps: 'user--feedback', comparar: 'flow', evolucao: 'growth', perguntas: 'task', sobre: 'help' };
+const HELP_IC = { ler: 'help', visao: 'dashboard', eixos: 'roadmap', nps: 'user--feedback', comparar: 'flow', evolucao: 'growth', perguntas: 'task', conta: 'user--multiple', glossario: 'information', ajuda: 'headset' };
+const termId = (t) => 't-' + t.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-');
+const termH = (it) => `<div class="term" id="${termId(it.t)}" data-text="${esc([it.t, it.o, it.ex, it.at, ...(it.chips || [])].filter(Boolean).join(' ').toLowerCase())}">
+  <h3>${it.t}<span class="where">${it.onde}</span></h3><p class="o">${it.o}</p>
+  ${it.chips ? chipsH(it.chips) : ''}${it.fig ? it.fig() : ''}
+  ${it.ex ? `<div class="ex-box"><b>Exemplo</b><p>${it.ex}</p></div>` : ''}
+  ${it.at ? `<div class="at-box"><b>Atenção</b><p>${it.at}</p></div>` : ''}
+  ${it.tbc ? `<div class="tbc">${ico('warning--alt')}<span>${it.tbc}</span></div>` : ''}</div>`;
+VIEWS.sobre = () => {
+  const grupos = [...new Set(HELP.map((h) => h.grupo))];
+  return `<div class="help">
+    <nav class="help-nav" aria-label="Índice"><label class="help-search">${ico('search')}<input type="search" id="help-q" placeholder="Buscar um termo" aria-label="Buscar um termo"></label>
+      ${grupos.map((g) => `<h4>${g}</h4>${HELP.filter((h) => h.grupo === g).map((h) => `<a href="#sec-${h.id}" data-sec="${h.id}">${h.titulo}</a>`).join('')}`).join('')}</nav>
+    <div class="help-main">
+      <div class="faq-ex"><b>Como usar esta página</b>Cada verbete começa com uma definição curta. Depois vem um exemplo do cartão como ele aparece no painel, com números que apontam as partes, e um exemplo com números. Use o índice ao lado ou a busca. O (i) de cada cartão do painel indica o verbete daqui.</div>
+      ${HELP.map((h) => `<section id="sec-${h.id}"><h2><span class="faq-ic">${ico(HELP_IC[h.id] || 'information', 'icon-20')}</span><span><span class="cap">${h.grupo} · ${HELP.indexOf(h) + 1} de ${HELP.length}</span>${h.titulo}<small>${h.sub}</small></span></h2>
+        ${h.intro ? `<p class="sec-intro">${h.intro}</p><div class="toc"><span>Nesta parte:</span>${h.itens.map((it) => `<button class="toc-t" data-term="${termId(it.t)}">${it.t}</button>`).join('')}</div>` : ''}
+        ${h.itens.map(termH).join('')}</section>`).join('')}
+    </div></div>` + notesBox([
+    ['1', `Central de ajuda em HTML: <b>índice lateral fixo</b>, busca e um verbete por (i) e por elemento que saiu do Metabase. A etiqueta rosa diz em que aba o termo aparece. Ajuste de 10/12: cada seção abre com um resumo e os atalhos "Nesta parte"; cada verbete tem definição curta, figura do cartão com marcadores numerados presos às partes, passos de leitura, exemplo com números e atenção. As figuras usam os mesmos gráficos do painel, com dados de exemplo. ${S.site}`],
+    ['2', `O (i) de cada cartão termina com "Mais em Sobre os dados › verbete". Link na descrição abriria em nova aba no convidado. Por isso o texto só aponta. ${S.t('T27')}`],
+    ['3', `As caixas amarelas "A confirmar" são internas e só aparecem com as anotações ligadas. No produto, saem. ${S.site}`],
+  ], 'Apontamentos desta página');
+};
+
+/* =====================================================================
+   RENDER
+   ===================================================================== */
+const ico = (n, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 32 32" aria-hidden="true">${(window.ICONS || {})[n] || ''}</svg>`;
+function siteHead(a) {
+  let extra = '<span class="spacer"></span>';
+  if (a.id !== 'sobre') extra += `<button class="btn btn-ghost" data-aba="sobre" data-goto="${a.id}">Como ler esta aba${ico('arrow--right')}</button>`;
+  return `<div class="page-q">${a.id === 'visao' ? '<span class="pin" style="right:auto;left:-14px;top:-12px">G1</span>' : ''}<h1>${a.h1}</h1><p>${a.p}</p>${extra}</div>`;
+}
+/* Marcadores das figuras de Sobre os dados: presos ao elemento que explicam (l, r, t, b ou c) */
+function placePins() {
+  document.querySelectorAll('.fig-stage[data-pins]').forEach((stg) => {
+    const specs = JSON.parse(stg.dataset.pins), sr = stg.getBoundingClientRect(), k = stg.offsetWidth / sr.width;
+    stg.querySelectorAll('.fig-pin[data-i]').forEach((pn) => {
+      const [sel, side] = specs[+pn.dataset.i], el = stg.querySelector(sel); if (!el) { pn.style.display = 'none'; return; }
+      const r = el.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+      const [x, y] = { l: [r.left - 15, cy], r: [r.right + 15, cy], t: [cx, r.top + 11], b: [cx, r.bottom + 14], c: [cx, cy] }[side || 'l'];
+      const W = stg.offsetWidth, H = stg.offsetHeight; /* nunca fora do quadro */
+      pn.style.left = Math.max(13, Math.min(W - 13, (x - sr.left) * k)) + 'px'; pn.style.top = Math.max(13, Math.min(H - 13, (y - sr.top) * k)) + 'px';
+    });
+  });
+}
+function render() {
+  const lv = NIVEIS[st.nivel]; usouFiltros = false;
+  tipSeq = 0; for (const k in TIPS) delete TIPS[k];
+  document.body.classList.toggle('notes', st.notas);
+  document.body.classList.toggle('no-pins', !st.pins);
+  document.getElementById('escopo').innerHTML = `${ico('location')}<span>${lv.escopo.filter((x) => !x.startsWith('Ciclo')).join(' · ')}</span><span class="sep">|</span><span>ciclo ${st.p.ano}</span><span class="sep">|</span><span>atualizado em 05/12/2026</span>`;
+  document.getElementById('usuario').innerHTML = `<span>${lv.user}</span><span class="avatar">${lv.ini}</span>`;
+  document.getElementById('niveis').innerHTML = Object.entries(NIVEIS).map(([k, v]) => `<button data-nivel="${k}" aria-pressed="${st.nivel === k}">${v.nome}</button>`).join('');
+  const abas = ABAS.filter((a) => !(a.sem || []).includes(st.nivel));
+  if (!abas.find((a) => a.id === st.aba)) st.aba = 'visao';
+  document.getElementById('tabs').innerHTML = abas.map((a) => `<button class="tab" data-aba="${a.id}" ${st.aba === a.id ? 'aria-current="page"' : ''}>${ico(TAB_IC[a.id])}${a.nome}</button>`).join('');
+  const a = ABAS.find((x) => x.id === st.aba);
+  document.getElementById('main').innerHTML = siteHead(a) + VIEWS[a.id]();
+  const n = document.getElementById('notas'); n.innerHTML = ico(st.notas ? 'view' : 'view--off') + (st.notas ? 'Anotações da proposta: visíveis' : 'Anotações da proposta: ocultas'); n.setAttribute('aria-pressed', st.notas);
+  history.replaceState(null, '', `#${st.nivel}/${st.aba}`);
+  closePop();
+  if (st.aba === 'sobre') requestAnimationFrame(placePins);
+}
+
+/* popover dos filtros */
+let pop = null;
+function closePop() { if (pop) { pop.remove(); pop = null; } }
+function openPop(btn) {
+  closePop();
+  const k = btn.dataset.param, P = PARAMS[k], locked = NIVEIS[st.nivel].so[k];
+  const opts = optsOf(k), v = valOf(k), multi = P.multi;
+  const sel = (o) => multi ? (v || []).includes(o) : v === o;
+  pop = document.createElement('div'); pop.className = 'pop';
+  pop.innerHTML = `<div class="ph">${P.label}${P.required ? ' · sempre com valor' : ''}${multi ? ' · várias' : ''}</div>
+    ${P.search ? '<div class="search">Buscar…</div>' : ''}
+    ${locked ? '<div class="fixed">A trava do token deixa só esta opção.</div>' : ''}
+    <ul>${opts.map((o) => `<li><button data-opt="${esc(o)}" class="${sel(o) ? 'on' : ''}"><span class="box ${multi ? '' : 'radio'}"></span>${esc(o)}</button></li>`).join('')}</ul>
+    <div class="foot"><button class="apply">${(Array.isArray(v) ? v.length : v) ? 'Atualizar filtro' : 'Adicionar filtro'}</button></div>`;
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect();
+  pop.style.left = Math.min(r.left + scrollX, innerWidth - 340) + 'px'; pop.style.top = (r.bottom + scrollY + 6) + 'px';
+  pop.dataset.k = k;
+  pop._tmp = multi ? [...(v || [])] : v;
+}
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (pop && pop.contains(t)) {
+    const k = pop.dataset.k, P = PARAMS[k], o = t.closest('[data-opt]');
+    if (NIVEIS[st.nivel].so[k]) { if (t.closest('.apply')) closePop(); return; }
+    if (o) {
+      if (P.multi) { const i = pop._tmp.indexOf(o.dataset.opt); if (i >= 0) pop._tmp.splice(i, 1); else if (pop._tmp.length < 4) pop._tmp.push(o.dataset.opt); o.classList.toggle('on'); return; }
+      st.p[k] = o.dataset.opt; if (k === 'eixo') st.p.comp = null; if (k === 'qEixo') { st.p.qComp = null; st.p.qTema = null; } if (k === 'qComp') st.p.qTema = null;
+      render(); return;
+    }
+    if (t.closest('.apply')) { if (P.multi) st.p[k] = pop._tmp; render(); }
+    return;
+  }
+  const b = t.closest('button, a[data-sec]');
+  if (!b) { closePop(); return; }
+  if (b.dataset.param) {
+    const k = b.dataset.param, P = PARAMS[k];
+    if (t.closest('svg') && b.classList.contains('set') && !P.required && !NIVEIS[st.nivel].so[k] && t.closest('svg').outerHTML.includes('M3 3l6')) { st.p[k] = P.multi ? [] : null; render(); return; }
+    if (pop && pop.dataset.k === k) closePop(); else openPop(b);
+    return;
+  }
+  if (b.dataset.nivel) st.nivel = b.dataset.nivel;
+  else if (b.dataset.aba) st.aba = b.dataset.aba;
+  else if (b.id === 'notas') st.notas = !st.notas;
+  else if (b.id === 'pins') st.pins = !st.pins;
+  else if (b.dataset.term) { document.getElementById(b.dataset.term)?.scrollIntoView({ block: 'start' }); return; }
+  else return;
+  const goTop = !!(b.dataset.aba || b.dataset.nivel);
+  render(); if (goTop) scrollTo(0, 0);
+  /* "Como ler esta aba" abre Sobre os dados já na seção da aba de origem */
+  if (b.dataset.goto) { const sec = document.getElementById('sec-' + b.dataset.goto); if (sec) sec.scrollIntoView({ block: 'start' }); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
+
+/* tooltip das descrições */
+const tip = document.getElementById('tip');
+document.addEventListener('mouseover', (e) => {
+  const el = e.target.closest('[data-tip]'); if (!el) return;
+  const txt = TIPS[el.dataset.tip] || ''; const [a, b] = txt.split('\nMais em ');
+  tip.innerHTML = esc(a) + (b ? `<span class="more">Mais em ${esc(b)}</span>` : '');
+  tip.hidden = false; const r = el.getBoundingClientRect();
+  tip.style.left = Math.min(r.left, innerWidth - 340) + 'px'; tip.style.top = (r.bottom + 8) + 'px';
+});
+document.addEventListener('mouseout', (e) => { if (e.target.closest('[data-tip]')) tip.hidden = true; });
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'help-q') return;
+  const q = e.target.value.trim().toLowerCase();
+  document.querySelectorAll('.term').forEach((t) => t.classList.toggle('hide', !!q && !t.dataset.text.includes(q)));
+});
+document.addEventListener('scroll', () => {
+  if (st.aba !== 'sobre') return;
+  let cur = null; document.querySelectorAll('.help-main section').forEach((s) => { if (s.getBoundingClientRect().top < 140) cur = s.id.slice(4); });
+  document.querySelectorAll('.help-nav a').forEach((a) => a.classList.toggle('on', a.dataset.sec === cur));
+}, { passive: true });
+
+function fit() {
+  const c = document.getElementById('canvas');
+  const z = Math.min(1, (window.innerWidth - 16) / 1366);
+  c.style.zoom = z < 1 ? z.toFixed(3) : '';
+  if (st.aba === 'sobre') requestAnimationFrame(placePins);
+}
+window.addEventListener('resize', fit); fit();
+const [hn, ha] = location.hash.slice(1).split('/');
+if (NIVEIS[hn]) st.nivel = hn; if (ha && VIEWS[ha]) st.aba = ha;
+render();
+</script>
 </body>
 </html>
