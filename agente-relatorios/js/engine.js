@@ -638,7 +638,6 @@
     if (s.filtro && s.filtro !== 'todas') { P(', só escolas '); T('filtro', FILTRO[s.filtro].toLowerCase()); }
     if ((s.cruzar || []).length) { P(', cruzado com '); T('cruzar', joinE(s.cruzar.map((x) => CRUZAR[x]))); }
     P('. Entrega em '); T('saida', (SAIDA[s.saida || 'uma-aba']).replace('Excel, ', 'Excel com ')); P('.');
-    if (s.auditavel) P(' Relatório auditável, com os dados de origem e as fórmulas.');
     return out;
   }
   const sentenceText = (s) => sentence(s).map((p) => p.t).join('');
@@ -729,9 +728,9 @@
     if (s.medida === 'alternativas') rows *= (!F || F.nivel === 'todas' ? 2000 : { eixo: 168, componente: 56, item: 8, pergunta: 4 }[F.nivel] || 2000);
     if (s.medida === 'satisfacao') rows *= 10;
     if (s.medida === 'notas' && F && F.nivel === 'componentes') rows *= 24;
-    // "Sobre o relatório" é sempre a segunda aba; no auditável entram "Dados de origem" e "Cálculo" no fim
+    // "Sobre o relatório" é sempre a segunda aba; entram "Dados de origem" e "Cálculo" no fim
     const ordered = [sheets[0], { name: 'Sobre o relatório', meta: true, cols: ['Campo', 'Valor'] }].concat(sheets.slice(1));
-    if (s.auditavel) { const au = audit(s, 'cols'); ordered.push({ name: au.origem.name, origem: true, cols: au.origem.cols }, { name: au.calculo.name, calculo: true, cols: au.calculo.cols }); }
+    const au = audit(s, 'cols'); ordered.push({ name: au.origem.name, origem: true, cols: au.origem.cols }, { name: au.calculo.name, calculo: true, cols: au.calculo.cols });
     return { sheets: ordered, rows: Math.max(1, rows) };
   }
 
@@ -809,7 +808,6 @@
     const secs = [];
     const lab = (k) => pills(s, k).map((p) => p.label).join(', ');
     const base = escolasBase(s);
-    const A = s.auditavel ? 'Relatório auditável' : 'Análise rápida';
     secs.push({ t: 'O pedido', rows: [['Relatório', title(s)], ['Pedido', sentenceText(s)]] });
     const f = [];
     f.push(['Onde', s.municipio ? 'Município de ' + s.municipio : lab('ufs')]);
@@ -863,7 +861,7 @@
     secs.push({ t: 'Sobre este arquivo', rows: [
       ['Gerado em', meta.geradoEm ? fmtDT(meta.geradoEm) : 'registrado quando o relatório for processado'],
       ['Versão', 'V' + (meta.versao || 1)],
-      ['Tipo', s.auditavel ? `${A}: tem as abas “Dados de origem” e “Cálculo”, com fórmulas do Excel que recalculam.` : `${A}: planilha com os dados e esta aba.`],
+      ['Tipo', 'Relatório auditável: tem as abas “Dados de origem” e “Cálculo”, com fórmulas do Excel que recalculam.'],
       ['Linhas', `cerca de ${nf0.format(rows)}`],
       ['Aviso', 'Protótipo: os dados são fictícios e o arquivo traz só uma amostra de linhas.'],
     ] });

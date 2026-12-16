@@ -21,11 +21,11 @@
 
   function workbookXML(r, versao) {
     versao = versao || lastVersion(r) || { n: 1, geradoEm: r.geradoEm, bases: [], linhas: 0 };
-    const s = Object.assign({}, r.spec, { auditavel: !!versao.auditavel });
+    const s = r.spec;
     const col = E.columns(s);
     const seed = r.id + versao.geradoEm;
-    const meta = { geradoEm: versao.geradoEm, versao: versao.n, bases: versao.bases, linhas: versao.linhas || col.rows, auditavel: s.auditavel };
-    const auditoria = s.auditavel ? E.audit(s, seed) : null;
+    const meta = { geradoEm: versao.geradoEm, versao: versao.n, bases: versao.bases, linhas: versao.linhas || col.rows };
+    const auditoria = E.audit(s, seed);
     const sheets = col.sheets.map((sh) => {
       if (sh.meta) {
         const rows = [row([cell('Sobre o relatório', 'tt')])];
