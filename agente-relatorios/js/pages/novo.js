@@ -1,5 +1,5 @@
 /* Página "Novo relatório", em duas etapas com papel claro:
-   conversa (o chat ocupa a tela, com a estrutura numa faixa recolhida) e revisão ("Confira o que vou gerar":
+   conversa (o chat ocupa a tela) e revisão ("Revisar estrutura do relatório":
    frase, bases, blocos, prévia da planilha e consulta). A conversa e os blocos editam o mesmo objeto (spec).
    Tudo o que aparece (frase, bases, prévia, consulta) é derivado dele pelo ENGINE. */
 (function () {
@@ -9,7 +9,7 @@
   const nid = () => 'm' + (++seq);
 
   function fresh() {
-    return { spec: E.empty(), msgs: [], phase: 'conversa', stripOpen: false, sqlOpen: false, revNote: null, sheet: 0, pop: null, flash: [], draft: '', busy: false, sumV: 0, askN: 0, from: null, started: false, builderOn: false, enter: false, heroAnim: true, thinking: [] };
+    return { spec: E.empty(), msgs: [], phase: 'conversa', revTab: 'resumo', revFlash: [], revNote: null, sheet: 0, pop: null, flash: [], draft: '', busy: false, sumV: 0, askN: 0, from: null, started: false, builderOn: false, enter: false, heroAnim: true, thinking: [] };
   }
   const C = () => APP.state.chat || (APP.state.chat = fresh());
   const started = (c) => c.started || c.msgs.some((m) => m.role === 'user');
@@ -36,7 +36,7 @@
       c.busy = false;
       runAgent(ctx, c);
       if (c === APP.state.chat) APP.render();
-      else if (needsSave(c)) saveDraft({ chat: c, force: true }); // o pedido foi trocado durante o turno: a resposta vai para o rascunho dele, sem mexer na tela atual
+      else if (isDraft(c) && needsSave(c)) saveDraft({ chat: c, force: true }); // o pedido (já um rascunho) foi trocado durante o turno: a resposta vai para o rascunho dele
     }, ctx.firstTurn ? 1700 : ctx.fast ? 600 : 1000);
   }
 
@@ -101,7 +101,9 @@
     if (pend) {
       const still = E.questions(res.spec).some((q) => q.id === pend.q.id);
       pend.done = true;
-      if (still) { pend.answer = 'Pergunta repetida abaixo'; pend.skipped = true; c.askN -= 1; } else { pend.answer = text; pend.via = 'pela conversa'; }
+      // O texto livre não vira parâmetro: o agente relê o pedido. A dúvida mostra o valor que ficou parametrizado, nunca o texto digitado.
+      const got = changed.filter((k) => E.SLOT[k]).map((k) => labelsOf(res.spec, k)).filter(Boolean).join('; ');
+      if (still) { pend.answer = 'Pergunta repetida abaixo'; pend.skipped = true; c.askN -= 1; } else { pend.answer = got || 'Resolvida'; pend.via = 'a partir da sua mensagem'; }
     }
     c.spec = res.spec; c.flash = changed;
     agentStep({ source: 'chat', changed: firstTurn ? [] : changed, notes: res.notes, firstTurn });
@@ -111,7 +113,7 @@
     const c = C();
     const before = c.spec;
     c.spec = E.answer(c.spec, msg.q, vals);
-    msg.done = true; msg.sel = vals; msg.justDone = true; msg.picking = false;
+    msg.done = true; msg.sel = vals; msg.justDone = true;
     msg.answer = labelTxt || msg.q.options.filter((o) => vals.map(String).includes(String(o.v))).map((o) => o.label).join(', ');
     c.flash = diffKeys(before, c.spec);
     const jarg = msg.q.amb && msg.q.amb.startsWith('jargao:');
@@ -144,6 +146,7 @@
     if (c.phase === 'revisao') {
       // Na revisão a edição é direta: atualiza frase e prévia na hora, sem turno do agente nem mensagem no chat
       c.revNote = removed;
+      if (c.revTab !== 'resumo') c.revFlash = c.flash.slice(); // o destaque espera a pessoa voltar ao Resumo
       APP.render();
       return;
     }
@@ -187,42 +190,11 @@
   const isDraft = (c) => { const r = c.draftId && APP.find(c.draftId); return !!(r && r.status === 'rascunho'); };
   /* Pedido em andamento que ainda não foi salvo (ou mudou desde o último salvamento) */
   const needsSave = (c) => !!(c && c.builderOn && !c.sent && sig(c) !== c.savedSig);
-  /* Há pedido em andamento já guardado como rascunho: abrir outro não perde nada */
-  function hasInProgress() { const c = APP.state.chat; return !!(c && c.builderOn && !c.sent && (isDraft(c) || needsSave(c))); }
-
-  /* Salvamento automático: ponto único, chamado no fim de cada desenho da página (after).
-     Debounce de 700 ms; nunca salva durante a vez do agente (busy) e só quando a assinatura
-     (spec + nº de mensagens) mudou. Pedido vazio (antes de builderOn) não vira rascunho. */
-  let autoTimer = null;
-  function scheduleAutosave() {
-    clearTimeout(autoTimer);
-    const c = APP.state.chat;
-    if (!needsSave(c) || c.busy) return;
-    autoTimer = setTimeout(() => {
-      const cc = APP.state.chat;
-      if (cc !== c || !needsSave(cc) || cc.busy) return;
-      saveDraft();
-      const el = document.getElementById('draft-ind');
-      if (el) el.outerHTML = draftNoteHTML(cc);
-    }, 700);
-  }
-  /* Grava já, sem esperar o debounce (antes de trocar o pedido em andamento por outro) */
-  function flushDraft() {
-    clearTimeout(autoTimer);
-    const c = APP.state.chat;
-    if (needsSave(c)) saveDraft({ force: true });
-    return !!(c && isDraft(c));
-  }
-  /* O rascunho foi excluído em Meus relatórios: não recriar sozinho até o pedido mudar */
+  /* O rascunho foi excluído em Meus relatórios: o pedido aberto deixa de apontar para ele */
   function forgetDraft(id) {
     const c = APP.state.chat;
     if (!c || c.draftId !== id) return;
-    clearTimeout(autoTimer);
-    c.draftId = null; c.savedAt = null; c.savedSig = sig(c);
-  }
-
-  function draftNoteHTML(c) {
-    return c.savedAt ? `<span class="draft-note" id="draft-ind">${icon('checkmark')}Rascunho salvo às ${UI.fmtTime(c.savedAt)}</span>` : '<span id="draft-ind"></span>';
+    c.draftId = null; c.savedSig = sig(c);
   }
 
   function saveDraft(opts) {
@@ -240,7 +212,7 @@
     }
     APP.store.reports.unshift(r);
     APP.save();
-    c.savedSig = sig(c); c.savedAt = now;
+    c.savedSig = sig(c);
   }
 
   /* Abrir um rascunho de Meus relatórios: volta a conversa e os blocos como estavam */
@@ -249,14 +221,14 @@
     const ch = rep.chat || {};
     c.spec = E.normalize(E.clone(rep.spec));
     c.msgs = E.clone(ch.msgs || []).filter((m) => m.kind !== 'summary'); // rascunhos antigos: o cartão de resumo não existe mais
-    c.msgs.forEach((m) => { m.seen = true; m.justDone = false; m.picking = false; });
+    c.msgs.forEach((m) => { m.seen = true; m.justDone = false; });
     Object.assign(c, { sumV: ch.sumV || 0, askN: ch.askN || 0, from: ch.from || null, started: true, builderOn: true, enter: true, heroAnim: false, draftId: rep.id });
     seq = Math.max(seq, ...c.msgs.map((m) => Number(String(m.id).slice(1)) || 0));
     const p = progressOf(c.spec);
     const falta = pendingAsk(c) ? 'responda a dúvida acima para seguir' : p.faltam ? `falta${p.faltam > 1 ? 'm' : ''} ${p.faltam} ${p.faltam > 1 ? 'dúvidas' : 'dúvida'}` : 'o pedido está pronto para gerar';
     c.msgs.push({ id: nid(), role: 'sys', kind: 'text', html: `${icon('edit')}Rascunho retomado, salvo em ${UI.fmtDate(rep.editadoEm)} às ${UI.fmtTime(rep.editadoEm)}: ${falta}` });
     c.phase = canReview(c) ? 'revisao' : 'conversa'; // pedido completo e sem pergunta aberta: abre direto na revisão
-    c.savedSig = sig(c); c.savedAt = rep.editadoEm;
+    c.savedSig = sig(c);
     APP.state.chat = c;
   }
 
@@ -282,8 +254,21 @@
     if (m.kind === 'note') body = `<div class="agent-note">${icon('information')}<span>${m.html}</span></div>`;
     if (m.kind === 'ask') body = askHTML(m);
     // Voltando à conversa com o pedido completo: a última fala do agente leva de volta à revisão
-    if (lastAgent && c.phase === 'conversa' && canReview(c)) body += `<div><button class="btn btn-secondary btn-sm" data-act="open-review">Abrir a revisão${icon('arrow--right')}</button></div>`;
+    if (lastAgent && c.phase === 'conversa' && canReview(c)) body += `<div><button class="btn btn-primary btn-sm" data-act="open-review">Enviar para revisão${icon('arrow--right')}</button></div>`;
     return `<div class="msg agent ${nw} ${m.kind === 'text' ? 'is-text' : ''}"><span class="av" aria-hidden="true">${icon('ai-generate')}</span><div class="msg-body">${body}</div></div>`;
+  }
+
+  const askReady = (m) => (m.other ? !!(m.otherTxt || '').trim() : m.sel.length > 0);
+  /* Marca ou desmarca "Nenhuma dessas". Várias escolhas: guarda as marcadas para devolver ao desmarcar. */
+  function setOther(m, on) {
+    if (!!m.other === on) return false;
+    if (on) { m.selBak = m.sel; m.sel = []; } else if (m.q.multi) { m.sel = m.selBak || []; }
+    m.other = on;
+    return true;
+  }
+  function sendAsk(m) {
+    if (!askReady(m)) return;
+    if (m.other) { const t = m.otherTxt.trim(); m.otherTxt = ''; m.other = false; userSend(t); } else answerAsk(m, m.sel);
   }
 
   function askHTML(m) {
@@ -293,12 +278,20 @@
       return `<div class="ask done ${m.justDone ? 'just-done' : ''}" data-fam="${q.fam}">${hd}<div class="ask-q">${esc(q.title)}</div>
         <div class="ask-answer">${m.skipped ? `<span class="muted">${esc(m.answer)}</span>` : `${icon('checkmark')}<b>${esc(m.answer)}</b>${m.via ? `<span class="muted">(${esc(m.via)})</span>` : ''}`}</div></div>`;
     }
-    const opts = q.options.map((o, i) => Object.assign({}, o, { label: o.label }));
-    return `<div class="ask ${m.picking ? 'picking' : ''}" data-fam="${q.fam}" data-msg="${m.id}">${hd}
+    // "Nenhuma dessas" é a última opção da lista. O texto não é um valor do bloco: vai ao agente como mensagem, ele relê o pedido
+    // e só o que ele conseguir parametrizar entra no relatório (se não der, a pergunta volta).
+    // Escolha única: é mais um rádio, e marcar outra opção a desmarca (o texto fica guardado).
+    // Várias escolhas: é exclusiva; marcada, desativa as demais, que voltam como estavam ao desmarcar.
+    const opts = q.options.map((o) => Object.assign({}, o, { disabled: q.multi && m.other }));
+    const other = `<div class="opt opt-other" role="${q.multi ? 'checkbox' : 'radio'}" aria-checked="${!!m.other}" tabindex="0" data-other-opt="${m.id}">
+        <span class="ind ${q.multi ? '' : 'radio'}">${q.multi && m.other ? icon('checkmark') : ''}</span>
+        <span class="other-body"><span class="opt-l">Nenhuma dessas</span><span class="opt-d">Explique o que precisa. Eu releio o pedido e ajusto as opções.</span>
+        <input data-other="${m.id}" value="${esc(m.otherTxt || '')}" placeholder="Ex.: quero comparar com 2023" aria-label="Explique o que precisa"></span></div>`;
+    const list = UI.optionsHTML(opts, m.other ? [] : m.sel, q.multi, `data-msg="${m.id}" data-opt`).replace(/<\/div>$/, other + '</div>');
+    return `<div class="ask" data-fam="${q.fam}" data-msg="${m.id}">${hd}
       <div class="ask-q">${esc(q.title)}</div>${q.help ? `<div class="ask-help">${esc(q.help)}</div>` : ''}
-      ${UI.optionsHTML(opts, m.sel, q.multi, `data-msg="${m.id}" data-opt`)}
-      <div class="ask-ft"><label class="ask-other">${icon('edit')}<input data-other="${m.id}" placeholder="Outra resposta: escreva e tecle Enter" aria-label="Outra resposta"></label>
-      ${q.multi ? `<button class="btn btn-primary btn-sm" data-act="ask-ok" data-msg="${m.id}" ${m.sel.length ? '' : 'disabled'}>Responder${icon('arrow--right')}</button>` : ''}</div></div>`;
+      ${list}
+      <div class="ask-ft"><button class="btn btn-primary btn-sm" data-act="ask-ok" data-msg="${m.id}" ${askReady(m) ? '' : 'disabled'}>${m.other ? `Enviar ao agente${icon('send--alt')}` : `Responder${icon('arrow--right')}`}</button></div></div>`;
   }
 
   /* Tela inicial: só o campo do pedido, em destaque, e exemplos. Os blocos entram depois. */
@@ -307,7 +300,7 @@
       <div class="hero-in">
         <span class="hero-av" aria-hidden="true">${icon('ai-generate', 'icon-24')}</span>
         <h1>Que relatório você precisa?</h1>
-        <div class="composer"><div class="composer-box"><textarea id="composer" rows="3" placeholder="Descreva o relatório que você precisa" aria-label="Descreva o relatório">${esc(c.draft)}</textarea>
+        <div class="composer"><div class="composer-box"><textarea id="composer" rows="3" placeholder="Ex.: NPS dos estudantes de Mato Grosso em 2025, comparando com 2024, uma linha por regional" aria-label="Descreva o relatório">${esc(c.draft)}</textarea>
           <button class="send" data-act="send" aria-label="Enviar" ${c.draft.trim() ? '' : 'disabled'}>${icon('send--alt', 'icon-20')}</button></div>
           <p class="hero-help">Escreva do seu jeito. Eu faço perguntas para fechar o pedido e você confere antes de gerar.</p>
           <div class="composer-hint"><span>Enter envia · Shift+Enter quebra a linha</span></div></div>
@@ -328,7 +321,7 @@
     if (sh.meta) {
       // Mesmo conteúdo da aba que vai no arquivo (ENGINE.about)
       let n = 0;
-      const rows = E.aboutRows(E.about(s, { versao: 1, linhas: col.rows, auditavel: s.auditavel }));
+      const rows = E.aboutRows(E.about(s, { versao: 1, linhas: col.rows }));
       body = table(['', ''], rows.map((x) => (x.sec ? `<tr class="sec-r"><td class="rn">${++n}</td><td colspan="2">${esc(x.sec)}</td></tr>`
         : `<tr><td class="rn">${++n}</td><td class="meta-k">${esc(x[0])}</td><td class="meta-v">${esc(x[1])}</td></tr>`)).join(''));
     } else if (sh.origem || sh.calculo) {
@@ -352,7 +345,7 @@
       <div class="sheet-info"><span><b>${esc(grain)}</b></span><span>cerca de <b>${E.nf0.format(col.rows)}</b> ${col.rows === 1 ? 'linha' : 'linhas'}</span><span><b>${col.sheets[0].cols.length}</b> colunas na primeira aba</span><span><b>${col.sheets.length}</b> ${col.sheets.length > 1 ? 'abas' : 'aba'}</span><span>${icon('document')} ${esc(slug(E.title(s)))}.xls</span></div>
       <div class="sheet-wrap"><div class="sheet-scroll">${body}</div>
       <div class="sheet-tabs" role="tablist">${col.sheets.map((x, k) => `<button data-sheet="${k}" aria-pressed="${k === i}">${esc(x.name)}</button>`).join('')}</div></div>
-      <p class="muted" style="font-size:var(--fs-xs);margin-top:8px">A aba “Sobre o relatório” leva junto com o arquivo o pedido, os filtros, as bases com data, o cálculo e o que entrou ou ficou de fora.${s.auditavel ? ' As abas “Dados de origem” e “Cálculo” trazem as fórmulas.' : ''}</p>`;
+      <p class="muted" style="font-size:var(--fs-xs);margin-top:8px">A aba “Sobre o relatório” leva junto com o arquivo o pedido, os filtros, as bases com data, o cálculo e o que entrou ou ficou de fora. As abas “Dados de origem” e “Cálculo” trazem as fórmulas.</p>`;
   }
   const slug = (t) => E.norm(t).trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -408,65 +401,66 @@
     return out;
   }
 
-  /* Faixa recolhida da conversa: "Estrutura do relatório · 5 de 8 definidos · Ver". Abre os blocos editáveis logo abaixo. */
-  function stripHTML(c) {
-    const { req, filled } = progressOf(c.spec);
-    const open = c.stripOpen;
-    return `<div class="strip ${open ? 'open' : ''} ${c.enter ? 'enter' : ''}">
-      <button class="strip-bar" data-act="strip" aria-expanded="${open}" aria-controls="strip-body">${icon('flow')}<span class="strip-t">Estrutura do relatório</span>
-        <span class="strip-n">· ${filled} de ${req} definidos</span><span class="spacer"></span><span class="strip-go">${open ? 'Ocultar' : 'Ver'}${icon(open ? 'caret--up' : 'caret--down')}</span></button>
-      ${open ? `<div class="strip-body" id="strip-body">${UI.blocksHTML(c.spec, { flash: c.flash })}</div>` : ''}</div>`;
-  }
-
   /* Etapa 1: o chat ocupa a tela */
   function conversaHTML(c) {
     let lastAgent = -1;
     c.msgs.forEach((m, k) => { if (m.role === 'agent' && m.kind !== 'summary') lastAgent = k; });
     return `<div class="workspace" id="workspace">
       <section class="card chat" aria-label="Conversa com o agente">
-        <div class="panel-hd"><span class="ttl">${icon('chat')}Conversa</span>${draftNoteHTML(c)}${c.from ? `<span class="muted" style="font-size:var(--fs-sm)">a partir de ${esc(c.from.title)}</span>` : ''}</div>
-        ${c.builderOn ? stripHTML(c) : ''}
+        <div class="panel-hd"><span class="ttl">${icon('chat')}Conversa</span>${c.from ? `<span class="muted" style="font-size:var(--fs-sm)">a partir de ${esc(c.from.title)}</span>` : ''}${c.builderOn ? `<span class="spacer"></span>${draftBtnHTML()}` : ''}</div>
         <div class="chat-log" id="chat-log">${c.msgs.map((m, k) => msgHTML(m, c, k === lastAgent && !c.busy)).join('')}
           ${c.busy ? `<div class="msg agent thinking-row"><span class="av live">${icon('ai-generate')}</span><div class="msg-body"><span class="thinking" role="status"><span class="typing" aria-hidden="true"><i></i><i></i><i></i></span><span class="shimmer" data-think="0">${esc(c.thinking[0] || 'Pensando')}</span></span></div></div>` : ''}</div>
-        <div class="composer"><div class="composer-box"><textarea id="composer" rows="2" placeholder="${started(c) ? 'Responda, ou diga o que mudar. Ex.: inclui a equipe gestora' : 'Descreva o relatório que você precisa'}" aria-label="Mensagem para o agente">${esc(c.draft)}</textarea>
+        ${pendingAsk(c) && !c.busy ? '' : `        <div class="composer"><div class="composer-box"><textarea id="composer" rows="2" placeholder="${started(c) ? 'Responda, ou diga o que mudar. Ex.: inclui a equipe gestora' : 'Ex.: NPS dos estudantes de Mato Grosso em 2025, comparando com 2024, uma linha por regional'}" aria-label="Mensagem para o agente">${esc(c.draft)}</textarea>
           <button class="send" data-act="send" aria-label="Enviar" ${c.draft.trim() && !c.busy ? '' : 'disabled'}>${icon('send--alt', 'icon-20')}</button></div>
-          <div class="composer-hint"><span>Enter envia · Shift+Enter quebra a linha</span></div></div>
+          <div class="composer-hint"><span>Enter envia · Shift+Enter quebra a linha</span></div></div>`}
       </section>${popHTML(c)}</div>`;
   }
 
-  /* Etapa 2: "Confira o que vou gerar". Resumo e blocos à esquerda, prévia da planilha à direita (uma coluna em tela estreita). */
+  /* Etapa 2: "Revisar estrutura do relatório". Cabeçalho fixo com título, subtítulo e as icon tabs à direita; embaixo, só o conteúdo da aba ativa. */
+  const REV_TABS = [['resumo', 'Resumo', 'document'], ['blocos', 'Blocos', 'flow'], ['previa', 'Prévia da planilha', 'table'], ['consulta', 'Consulta', 'sql']];
   function revisaoHTML(c) {
     const s = E.applyDefaults(E.clone(c.spec)); // o que o pedido assume sem dizer aparece já preenchido
     const miss = missingKw(s);
     const ready = progressOf(s).faltam === 0;
     const assumed = (s._assumed || []).filter((k) => E.SLOT[k] && E.visible(s, E.SLOT[k]) && E.has(s, k));
+    const tab = REV_TABS.some((x) => x[0] === c.revTab) ? c.revTab : 'resumo';
+    let body = '';
+    if (tab === 'resumo') {
+      body = `${UI.sentenceHTML(s, { flash: c.flash })}
+        ${c.revNote ? `<div class="rev-note" role="status">${icon('information')}<span>${esc(c.revNote)}</span></div>` : ''}
+        ${assumed.length ? `<p class="rev-assumed">Como você não disse, assumi ${E.joinE(assumed.map((k) => tok(k, labelsOf(s, k))))}. Dá para trocar nos blocos.</p>` : ''}
+        ${UI.badgesHTML(s)}${UI.checksHTML(s)}`;
+    } else if (tab === 'blocos') body = UI.blocksHTML(c.spec, { flash: c.flash });
+    else if (tab === 'previa') body = previewHTML({ spec: s, sheet: c.sheet });
+    else body = sqlHTML({ spec: s });
     return `<div class="workspace review" id="workspace">
       <section class="card rev ${c.enter ? 'enter' : ''}" aria-label="Revisão do pedido">
-        <div class="rev-hd"><h1>Confira o que vou gerar</h1><p>Ajuste aqui se algo não ficou como você pediu.${c.from ? ` Partiu de <b>${esc(c.from.title)}</b>.` : ''}</p></div>
-        <div class="rev-body" id="rev-body"><div class="rev-grid">
-          <div class="rev-col">
-            <section class="rev-sec" aria-label="Resumo do pedido"><div class="rev-lbl">${icon('task')}Resumo do pedido</div>
-              ${UI.sentenceHTML(s, { flash: c.flash })}
-              ${c.revNote ? `<div class="rev-note" role="status">${icon('information')}<span>${esc(c.revNote)}</span></div>` : ''}
-              ${assumed.length ? `<p class="rev-assumed">Como você não disse, assumi ${E.joinE(assumed.map((k) => tok(k, labelsOf(s, k))))}. Dá para trocar nos blocos.</p>` : ''}
-              ${UI.badgesHTML(s)}${UI.checksHTML(s)}</section>
-            <section class="rev-sec rev-mode" aria-label="Tipo de relatório"><div class="rev-lbl">${icon('document')}Tipo de relatório</div>
-              ${UI.optionsHTML([{ v: 'rapida', label: 'Análise rápida', desc: 'Planilha com os dados e a aba Sobre o relatório.' },
-                { v: 'auditavel', label: 'Relatório auditável', desc: 'Auditável: inclui os dados de origem e as fórmulas, para conferir o cálculo.' }], [s.auditavel ? 'auditavel' : 'rapida'], false, 'data-mode')}</section>
-            <section class="rev-sec" aria-label="Blocos do pedido"><div class="rev-lbl">${icon('flow')}Blocos do pedido</div>${UI.blocksHTML(c.spec, { flash: c.flash })}</section>
-          </div>
-          <div class="rev-col">
-            <section class="rev-sec" aria-label="Prévia da planilha"><div class="rev-lbl">${icon('table')}Prévia da planilha</div>${previewHTML({ spec: s, sheet: c.sheet })}</section>
-          </div>
+        <div class="rev-hd">
+          <div class="rev-hd-row"><div class="rev-hd-t"><h1>Revisar estrutura do relatório</h1><p>Ajuste aqui se algo não ficou como você pediu.${c.from ? ` Partiu de <b>${esc(c.from.title)}</b>.` : ''}</p></div>
+          <div class="icon-tabs" role="tablist" aria-label="Partes da revisão">${REV_TABS.map(([id, nome, ic]) =>
+            `<button role="tab" id="revtab-${id}" data-revtab="${id}" aria-selected="${tab === id}" aria-controls="revpanel" tabindex="${tab === id ? 0 : -1}">${icon(ic, 'icon-20')}<span>${nome}</span>${id === 'blocos' && miss.length ? `<span class="rev-dot" title="${miss.length > 1 ? `Faltam ${miss.length} blocos` : 'Falta 1 bloco'}" aria-label="${miss.length > 1 ? `faltam ${miss.length} blocos` : 'falta 1 bloco'}">${miss.length}</span>` : ''}</button>`).join('')}</div></div>
         </div>
-        <section class="rev-sql">
-          <button class="rev-sql-bar" data-act="sql" aria-expanded="${c.sqlOpen}">${icon('sql')}Ver a consulta (para o time de dados)<span class="spacer"></span>${icon(c.sqlOpen ? 'caret--up' : 'caret--down')}</button>
-          ${c.sqlOpen ? `<div class="rev-sql-body">${sqlHTML({ spec: s })}</div>` : ''}</section></div>
-        <div class="rev-ft">${draftNoteHTML(c)}<span class="spacer"></span>
-          ${ready ? '' : `<span class="rev-hint" role="status">${icon('warning--alt')}Complete o bloco “${esc(miss[0] || 'pendente')}”${miss.length > 1 ? ` (faltam ${miss.length})` : ''}</span>`}
+        <div class="rev-body" id="rev-body"><section class="rev-sec rev-pane" id="revpanel" role="tabpanel" aria-labelledby="revtab-${tab}">${body}</section></div>
+        <div class="rev-ft"><span class="rev-save">${draftBtnHTML()}</span><span class="spacer"></span>
+          ${ready ? '' : `<button class="rev-hint" data-act="goto-blocos" role="status">${icon('warning--alt')}Complete o bloco “${esc(miss[0] || 'pendente')}”${miss.length > 1 ? ` (faltam ${miss.length})` : ''}</button>`}
           <span class="bld-actions"><button class="btn btn-secondary" data-act="back">${icon('arrow--left')}Voltar à conversa</button>
           <button class="btn btn-primary" data-act="confirm" ${ready ? '' : 'disabled'} ${ready ? '' : `title="Complete o bloco ${esc(miss[0] || 'pendente')}"`}>Confirmar e gerar${icon('arrow--right')}</button></span></div>
       </section>${popHTML(c)}</div>`;
+  }
+
+  /* Salvar como rascunho: guarda o pedido inacabado (conversa e blocos) e leva para Meus relatórios.
+     Não há salvamento automático: o rascunho só existe quando a pessoa pede. Reabrir um rascunho
+     e criar de novo atualiza o mesmo card. */
+  const draftBtnHTML = () => `<button class="btn btn-ghost btn-sm" data-act="save-draft">${icon('edit')}Salvar como rascunho</button>`;
+  function createDraft(c) {
+    if (c.busy) return;
+    saveDraft({ force: true });
+    if (c.draftId) APP.draftCreated(c.draftId);
+  }
+  function setRevTab(c, id, focus) {
+    c.revTab = id; c.pop = null; c.focusTab = !!focus;
+    if (id === 'resumo' && c.revFlash.length) { c.flash = c.revFlash; c.revFlash = []; }
+    APP.render();
   }
 
   function render() {
@@ -477,12 +471,11 @@
 
   /* Depois de desenhar: rolagem do chat, foco e fim do destaque dos blocos.
      Cada área que rola (chat, blocos da faixa, revisão) guarda a posição para não pular a cada desenho. */
-  let lastLen = -1, lastBusy = false, lastPhase = null, keepFocus = false, revScroll = 0, stripScroll = 0, chatScroll = 0, popScroll = 0;
+  let lastLen = -1, lastBusy = false, lastPhase = null, keepFocus = false, revScroll = 0, chatScroll = 0, popScroll = 0;
   function before() {
     const a = document.activeElement;
     keepFocus = a && a.id === 'composer';
     const r = document.getElementById('rev-body'); if (r) revScroll = r.scrollTop;
-    const sb = document.getElementById('strip-body'); if (sb) stripScroll = sb.scrollTop;
     const l = document.getElementById('chat-log'); if (l) chatScroll = l.scrollTop;
     const po = document.querySelector('.pop .ask-opts'); popScroll = po ? po.scrollTop : 0;
   }
@@ -499,23 +492,17 @@
     }
     lastLen = c.msgs.length; lastBusy = c.busy; lastPhase = c.phase;
     const rev = document.getElementById('rev-body'); if (rev) rev.scrollTop = phaseChanged ? 0 : revScroll;
-    const sb = document.getElementById('strip-body'); if (sb) sb.scrollTop = stripScroll;
-    if (c._scrollTo) {
-      const el = document.querySelector(`.blk[data-slot="${c._scrollTo}"]`);
-      const box = el && (document.getElementById('rev-body') || document.getElementById('strip-body'));
-      if (box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 80;
-      delete c._scrollTo;
-    }
     const po = document.querySelector('.pop .ask-opts'); if (po) po.scrollTop = c.pop && c.pop.reset ? 0 : popScroll;
     if (c.pop) { c.pop.at = Date.now(); c.pop.reset = false; }
+    if (c.focusTab) { c.focusTab = false; const tb = document.querySelector('[data-revtab][aria-selected="true"]'); if (tb) tb.focus(); }
     if (c.focusComposer && !c.busy) { c.focusComposer = false; const tb = document.getElementById('composer'); if (tb) { tb.focus(); tb.setSelectionRange(tb.value.length, tb.value.length); } } // a rolagem restaurada acima não deve fechar o popover
     if (keepFocus) { const t = document.getElementById('composer'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
+    if (c.focusOther) { const t = document.querySelector(`input[data-other="${c.focusOther}"]`); c.focusOther = null; if (t) { t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length); } }
     if (c.flash.length) setTimeout(() => { c.flash = []; }, 0);
     if (c.enter) setTimeout(() => { c.enter = false; }, 0);
     if (!c.msgs.length) { const t = document.getElementById('composer'); if (t) t.focus(); }
     animateNew(c);
     c.heroAnim = false;
-    scheduleAutosave();
     c.msgs.forEach((m) => { m.justDone = false; });
   }
 
@@ -597,8 +584,10 @@
     const a = act && act.dataset.act;
     if (a === 'send') { userSend(document.getElementById('composer').value); return; }
     if (a === 'confirm') { confirm(); return; }
-    if (a === 'strip') { c.stripOpen = !c.stripOpen; c.pop = null; APP.render(); return; }
-    if (a === 'sql') { c.sqlOpen = !c.sqlOpen; APP.render(); return; }
+    if (a === 'save-draft') { createDraft(c); return; }
+    if (a === 'goto-blocos') { setRevTab(c, 'blocos'); return; }
+    const rt = t.closest('[data-revtab]');
+    if (rt) { setRevTab(c, rt.dataset.revtab, true); return; }
     if (a === 'open-review') { if (canReview(c)) { openReview(c); APP.render(); } return; }
     if (a === 'back') {
       c.phase = 'conversa'; c.pop = null; c.revNote = null;
@@ -606,7 +595,7 @@
       if (!canReview(c) && !pendingAsk(c)) agentStep({ source: 'blocos', fast: true }); else APP.render();
       return;
     }
-    if (a === 'ask-ok') { const m = c.msgs.find((x) => x.id === act.dataset.msg); if (m && m.sel.length) answerAsk(m, m.sel); return; }
+    if (a === 'ask-ok') { const m = c.msgs.find((x) => x.id === act.dataset.msg); if (m) sendAsk(m); return; }
     if (a === 'pop-up') { c.pop.nav.pop(); c.pop.reset = true; APP.render(); return; }
     if (a === 'pop-cancel') { c.pop = null; APP.render(); return; }
     if (a === 'pop-ok') { const p = c.pop; applyEdit(p.key, p.sel); return; }
@@ -616,8 +605,19 @@
       const m = c.msgs.find((x) => x.id === opt.dataset.msg);
       if (!m || m.done) return;
       const v = m.q.options.find((o) => String(o.v) === opt.dataset.opt).v;
-      if (m.q.multi) { m.sel = m.sel.includes(v) ? m.sel.filter((x) => x !== v) : m.sel.concat(v); APP.render(); }
-      else if (!m.picking) { m.sel = [v]; m.picking = true; APP.render(); setTimeout(() => answerAsk(m, [v]), 320); }
+      if (m.q.multi) { if (m.other) return; m.sel = m.sel.includes(v) ? m.sel.filter((x) => x !== v) : m.sel.concat(v); APP.render(); }
+      else { m.other = false; m.sel = [v]; APP.render(); } // escolha única só marca: a resposta vai pelo botão Responder, e dá para trocar antes
+      return;
+    }
+    const oo = t.closest('[data-other-opt]');
+    if (oo) {
+      const m = c.msgs.find((x) => x.id === oo.dataset.otherOpt);
+      if (!m || m.done) return;
+      const inInput = !!t.closest('input');
+      // Clicar no campo sempre marca; clicar na linha alterna nas várias escolhas e marca na escolha única
+      const on = inInput || !m.q.multi ? true : !m.other;
+      if (setOther(m, on)) { if (on) c.focusOther = m.id; APP.render(); }
+      else if (on && !inInput) { const inp = oo.querySelector('input'); if (inp) inp.focus(); }
       return;
     }
     const fi = t.closest('[data-fidx]');
@@ -649,13 +649,13 @@
     const tk = t.closest('[data-tok]');
     if (tk) {
       const k = tk.dataset.tok;
-      if (c.phase === 'conversa') c.stripOpen = true; // a faixa abre para mostrar o bloco
-      c.flash = [k]; c.pop = null; c._scrollTo = k; APP.render();
-      setTimeout(() => { const an = document.querySelector(`.blk[data-slot="${k}"] [data-edit]`); if (an) openPop(k, an); }, 80);
+      const nth = [...document.querySelectorAll(`.tok[data-tok="${k}"]`)].indexOf(tk);
+      c.flash = [k]; c.pop = null;
+      APP.render();
+      // O popover abre ali mesmo, junto do trecho clicado (na conversa ou na revisão)
+      setTimeout(() => { const an = document.querySelectorAll(`.tok[data-tok="${k}"]`)[Math.max(nth, 0)]; if (an) openPop(k, an); }, 80);
       return;
     }
-    const md = t.closest('[data-mode]');
-    if (md) { c.spec.auditavel = md.dataset.mode === 'auditavel'; APP.render(); return; } // entra no autosave pela assinatura do spec
     const sh = t.closest('[data-sheet]');
     if (sh) { c.sheet = Number(sh.dataset.sheet); APP.render(); return; }
     if (c.pop && !t.closest('.pop')) { c.pop = null; APP.render(); }
@@ -667,12 +667,27 @@
     if (e.target.id === 'composer' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); userSend(e.target.value); return; }
     if (e.target.dataset && e.target.dataset.other && e.key === 'Enter') {
       e.preventDefault();
-      const v = e.target.value.trim(); if (v) userSend(v);
+      const m = c.msgs.find((x) => x.id === e.target.dataset.other); if (m) sendAsk(m);
       return;
     }
-    if (e.key === 'Escape' && c.pop) { c.pop = null; APP.render(); }
+    if (e.target.dataset && e.target.dataset.otherOpt && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); e.target.click(); return; }
+    if (e.key === 'Escape' && c.pop) { c.pop = null; APP.render(); return; }
+    const rt = e.target.closest && e.target.closest('[data-revtab]');
+    if (rt && c.phase === 'revisao' && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+      e.preventDefault();
+      const i = REV_TABS.findIndex((x) => x[0] === rt.dataset.revtab), n = REV_TABS.length;
+      const j = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (i + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
+      setRevTab(c, REV_TABS[j][0], true);
+    }
   });
   document.addEventListener('input', (e) => {
+    if (onPage() && e.target.dataset && e.target.dataset.other) {
+      const m = C().msgs.find((x) => x.id === e.target.dataset.other); if (!m || m.done) return;
+      m.otherTxt = e.target.value;
+      if (setOther(m, true)) { C().focusOther = m.id; APP.render(); return; } // escrever já marca "Nenhuma dessas"
+      const b = document.querySelector(`[data-act="ask-ok"][data-msg="${m.id}"]`); if (b) b.disabled = !askReady(m);
+      return;
+    }
     if (!onPage() || e.target.id !== 'composer') return;
     const c = C(); c.draft = e.target.value;
     const b = document.querySelector('[data-act="send"]'); if (b) b.disabled = !c.draft.trim() || c.busy;
@@ -697,5 +712,5 @@
 
   window.PAGES_RENDER = window.PAGES_RENDER || {};
   window.PAGES_RENDER.novo = { render, before, after };
-  window.NOVO = { userSend, startFrom, fresh, slug, saveDraft, flushDraft, forgetDraft, resume, hasInProgress, progressOf };
+  window.NOVO = { userSend, startFrom, fresh, slug, saveDraft, forgetDraft, resume, progressOf };
 })();

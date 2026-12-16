@@ -58,10 +58,12 @@
   .hdr-nav { display: flex; justify-content: center; padding: 0 var(--gutter); border-top: 1px solid var(--border); position: relative; }
   .tabs { display: flex; }
   .tab { display: inline-flex; align-items: center; gap: 8px; padding: 19px 20px 15px; font-size: var(--fs-md); color: var(--text-2); border-bottom: 5px solid transparent; white-space: nowrap; }
-  .tab .icon { color: var(--text-3); }
-  .tab[aria-current="page"] .icon { color: var(--action); }
+  /* Ajuste de 14/12 (TB02): cada aba tem a sua cor, no ícone do botão, no sublinhado e no título da aba. Só no site. */
+  .tab .icon { color: var(--tc, var(--text-3)); }
   .tab:hover { color: var(--text); background: #F4F4F4; }
-  .tab[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--action); }
+  .tab[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--tc, var(--action)); }
+  .page-q .page-ic { align-self: center; display: inline-flex; width: 34px; height: 34px; border-radius: 8px; align-items: center; justify-content: center; color: #fff; background: var(--tc); flex: none; }
+  .page-q .page-ic .icon { width: 20px; height: 20px; }
 
   /* ---------- pergunta da página e controles do site (v1) ---------- */
   .page-q { display: flex; align-items: baseline; gap: 10px; margin-bottom: 16px; position: relative; }
@@ -90,6 +92,7 @@
   .mb-param:hover { border-color: #B8BBC3; }
   .mb-param.set { border-color: var(--mb-brand); color: var(--mb-brand); background: #fff; }
   .mb-param svg { width: 12px; height: 12px; flex: none; }
+  .mb-param > span { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mb-param .lbl-hint { font-weight: 400; color: var(--mb-light); }
   .mb-grid.mb-fgrid { grid-auto-rows: auto; margin-bottom: 12px; }
   .mb-fgrid .heading { align-items: flex-start; padding: 4px 2px; }
@@ -344,6 +347,12 @@
    DADOS FICTÍCIOS
    ===================================================================== */
 const NIVEIS = {
+  /* Ajuste de 14/12: visão do time operacional do ISG. O gestor de acesso reconhece o domínio do e-mail e entrega este nível.
+     Nada travado: todas as redes, e sem a regra que esconde públicos e escolas abaixo do mínimo. */
+  isg: { nome: 'ISG', user: 'Operações ISG', ini: 'IS', escopo: ['Todas as redes', 'EF2 Integral', 'Ciclo 2025'],
+    nota: [7.2, 7.1], eixos: [[6.7, 6.6], [7.1, 7.0], [7.4, 7.3], [7.2, 7.1]],
+    resp: { est: [98450, 126300, 96120], prof: [9120, 11840, 9010], gest: [905, 905, 921], esc: [262, 281, 248] },
+    so: {} },
   secretaria: { nome: 'Secretaria', user: 'SEDUC-MT', ini: 'SE', escopo: ['Rede estadual de MT', 'Todas as regionais', 'EF2 Integral', 'Ciclo 2025'],
     nota: [7.0, 6.9], eixos: [[6.3, 6.4], [7.2, 7.0], [7.5, 7.4], [6.8, 6.9]],
     resp: { est: [14272, 18066, 14170], prof: [1323, 1696, 1335], gest: [133, 133, 138], esc: [38, 40, 36] },
@@ -358,6 +367,12 @@ const NIVEIS = {
     so: { regional: 'Cuiabá', municipio: 'Cuiabá', escola: 'EE Integral Exemplo 12' } },
 };
 const BR = { nota: 7.2, eixos: [6.7, 7.1, 7.4, 7.2] };
+const isISG = () => st.nivel === 'isg';
+const amplo = () => st.nivel === 'isg' || st.nivel === 'secretaria'; /* vê mais de uma regional */
+/* Média do estado (ajuste de 14/12, TB02): a rede inteira, com os filtros de ano, etapa, modalidade e carga horária,
+   sem as travas e os filtros de regional, município e escola. No Metabase, uma coluna calculada na consulta. */
+const ESTADO = () => { const s = NIVEIS.secretaria; /* mesmas sementes da secretaria sem filtro de lugar: na rede inteira, "vs. estado" dá "Sem mudança" */
+  return { nota: r1(clamp(s.nota[0] + dRec('nota0', 1.2, false), 4, 9.5)), eixos: s.eixos.map((p, i) => r1(clamp(p[0] + dRec('e' + i + '0', 1.2, false), 4, 9.5))) }; };
 const EIXOS = [
   { nome: 'Condição de Operação', comps: ['Recursos Financeiros', 'Tempo na Escola', 'Quadro da Equipe Escolar', 'Alimentação Escolar', 'Infraestrutura', 'Oferta de Insumos'] },
   { nome: 'Execução do Modelo', comps: ['Insumos Pedagógicos', 'Tutoria', 'Formação Continuada', 'Planejamento Pedagógico', 'Recomposição', 'Estudo Orientado', 'Eletivas', 'Projeto de Vida', 'Acolhimento', 'Aprendizado na Prática', 'Protagonismo'] },
@@ -418,17 +433,20 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const REC_PADRAO = { ano: '2025', etapa: 'EF2 Integral' };
 const vazio = (v) => v == null || v === '' || (Array.isArray(v) && !v.length);
 function recorte(geo = true) {
-  return ['ano', 'etapa', 'modalidade', ...(geo ? ['regional', 'municipio', 'escola'] : [])]
-    .filter((k) => !NIVEIS[st.nivel].so[k] && !vazio(st.p[k]) && String(st.p[k]) !== (REC_PADRAO[k] || ''))
+  return ['ano', 'etapa', 'modalidade', 'cargaH', 'implant', ...(geo ? ['rede', 'regional', 'municipio', 'escola'] : [])]
+    .filter((k) => !NIVEIS[st.nivel].so[k] && (!PARAMS[k].isg || isISG()) && !vazio(st.p[k]) && String(st.p[k]) !== (REC_PADRAO[k] || ''))
     .map((k) => `${k}=${st.p[k]}`).join(';');
 }
 const dRec = (salt, amp = 1.2, geo = true) => { const r = recorte(geo); if (!r) return 0; const h = hash(r + '|' + salt) - .5; return Math.sign(h || 1) * amp * (.12 + Math.abs(h) * .76); }; /* nunca perto de zero: todo filtro mexe no número */
 const escolaRec = () => !NIVEIS[st.nivel].so.escola && !vazio(st.p.escola) ? ESCOLAS.find((e) => e.nome === st.p.escola) : null;
 function fRec() { /* parte dos respondentes que cai no recorte */
-  const so = NIVEIS[st.nivel].so, sec = st.nivel === 'secretaria'; let f = 1;
+  const so = NIVEIS[st.nivel].so, sec = amplo(); let f = 1;
   if (st.p.etapa !== REC_PADRAO.etapa) f *= .55;
   if (st.p.ano !== REC_PADRAO.ano) f *= .93;
   if (!vazio(st.p.modalidade)) f *= .5;
+  if (!vazio(st.p.cargaH)) f *= st.p.cargaH === '9 horas' ? .35 : .65;
+  if (isISG() && !vazio(st.p.implant)) f *= .35;
+  if (isISG() && !vazio(st.p.rede)) f *= Math.min(1, .15 * st.p.rede.length);
   if (!so.regional && !vazio(st.p.regional)) f *= sec ? .3 : 1;
   if (!so.municipio && !vazio(st.p.municipio)) f *= sec ? .25 : .45;
   return f;
@@ -448,7 +466,7 @@ function lvR() { /* o nível, já passado pelo recorte */
 function eixoData(i) {
   const lv = lvR();
   const [nota, ant] = lv.eixos[i];
-  return { nome: EIXOS[i].nome, nota, ant, br: BR.eixos[i] };
+  return { nome: EIXOS[i].nome, nota, ant, br: BR.eixos[i], est: ESTADO().eixos[i] };
 }
 function compsDo(i) {
   const e = eixoData(i);
@@ -457,7 +475,8 @@ function compsDo(i) {
     const nota = r1(clamp(e.nota + off, 4.2, 9.1));
     const ant = r1(nota - (hash(c + 'a' + st.nivel) - .45) * 1.2);
     const br = r1(clamp(e.br + off * .7 + (hash(c + 'b') - .5) * .6, 4.5, 9));
-    return { nome: c, eixo: e.nome, nota, ant, br };
+    const est = r1(clamp(e.est + off * .85 + (hash(c + 'e') - .5) * .5, 4.3, 9.2));
+    return { nome: c, eixo: e.nome, nota, ant, br, est };
   });
 }
 const todosComps = () => EIXOS.flatMap((_, i) => compsDo(i));
@@ -468,10 +487,13 @@ function temasDo(comp) {
     return { nome: t, comp, nota, br: r1(clamp(c.br + (hash(t + 'b') - .5) * 1.2, 4, 9.2)) };
   });
 }
+/* Ajuste de 14/12 (TB02, 00:37:53): as alternativas mudam de pergunta para pergunta. Cada modelo de pergunta tem a sua escala,
+   da alternativa mais positiva para a mais negativa. */
 const MODELOS = [
-  (t) => `A escola garante ${t.toLowerCase()} ao longo do ano.`,
-  (t) => `Com que frequência ${t.toLowerCase()} acontece como planejado?`,
-  (t) => `Como você avalia ${t.toLowerCase()} na sua escola?`,
+  { txt: (t) => `A escola garante ${t.toLowerCase()} ao longo do ano?`, alts: ['Sim', 'Parcialmente', 'Não'] },
+  { txt: (t) => `Com que frequência ${t.toLowerCase()} acontece como planejado?`, alts: ['Sempre', 'Frequentemente', 'Às vezes', 'Raramente', 'Nunca'] },
+  { txt: (t) => `Como você avalia ${t.toLowerCase()} na sua escola?`, alts: ['Ótimo', 'Bom', 'Regular', 'Ruim', 'Péssimo'] },
+  { txt: (t) => `Em que parte dos dias letivos o item "${t}" funcionou como previsto?`, alts: ['Mais de 90% dos dias', '76% a 90%', '51% a 75%', '26% a 50%', 'Até 25% dos dias'] },
 ];
 const QUEM = ['Estudantes', 'Professores', 'Equipe gestora', 'Estudantes, Professores', 'Professores, Equipe gestora'];
 function perguntasDo(comp, tema) {
@@ -484,26 +506,30 @@ function perguntasDo(comp, tema) {
       const seed = t.nome + k;
       const nota = r1(clamp(t.nota + (hash(seed) - .5) * 1.8, 3.5, 9.6));
       const quem = QUEM[Math.floor(hash(seed + 'q') * QUEM.length)];
-      const n = quem.includes('Estudantes') ? 3900 + Math.round(hash(seed) * 300) : quem.includes('Professores') ? 380 + Math.round(hash(seed) * 20) : 41;
+      const n = Math.max(1, Math.round((quem.includes('Estudantes') ? 3900 + Math.round(hash(seed) * 300) : quem.includes('Professores') ? 380 + Math.round(hash(seed) * 20) : 41) * fRec() * (st.nivel === 'escola' || escolaRec() ? .1 : st.nivel === 'regional' ? .29 : isISG() ? 6.9 : 1)));
+      const mod = MODELOS[(ti + k) % MODELOS.length], dist = distrib(nota, seed, mod.alts.length);
       out.push({ cod: `E.${String(ei + 1).padStart(2, '0')}.${ci + 1}.${String(out.length + 1 + (tema ? (TEMAS[comp].indexOf(tema)) * 2 : 0)).padStart(2, '0')}`,
-        texto: MODELOS[(ti + k) % 3](t.nome), tema: t.nome, quem, peso: [15, 20, 25, 20, 10, 10][(ti * 2 + k) % 6], nota, n,
-        dist: likert(nota, seed), porPub: { Estudantes: quem.includes('Estudantes') ? r1(nota - .4 + hash(seed + 'e') * .6) : null, Professores: quem.includes('Professores') ? r1(nota + hash(seed + 'p') * .8) : null, 'Equipe gestora': quem.includes('gestora') ? r1(nota + .6 + hash(seed + 'g') * .6) : null } });
+        texto: mod.txt(t.nome), tema: t.nome, comp, quem, peso: [15, 20, 25, 20, 10, 10][(ti * 2 + k) % 6], nota, n,
+        alts: mod.alts, dist, pessoas: dist.map((p) => Math.round(n * p / 100)), porPub: { Estudantes: quem.includes('Estudantes') ? r1(nota - .4 + hash(seed + 'e') * .6) : null, Professores: quem.includes('Professores') ? r1(nota + hash(seed + 'p') * .8) : null, 'Equipe gestora': quem.includes('gestora') ? r1(nota + .6 + hash(seed + 'g') * .6) : null } });
     });
   });
   return out;
 }
-function likert(nota, seed) {
+/* Distribuição fictícia pelas k alternativas (da mais positiva à mais negativa), coerente com a nota */
+function distrib(nota, seed, k) {
   const m = nota / 10;
-  let a = [m * m * 55, m * 40, 18, (1 - m) * 35, (1 - m) * (1 - m) * 40].map((v, i) => v * (.85 + hash(seed + i) * .3));
+  const base = k === 3 ? [m * m * 70, 30, (1 - m) * 45] : [m * m * 55, m * 40, 18, (1 - m) * 35, (1 - m) * (1 - m) * 40];
+  let a = base.map((v, i) => v * (.85 + hash(seed + i) * .3));
   const s = a.reduce((x, y) => x + y, 0); a = a.map((v) => Math.round(v / s * 100));
-  a[2] += 100 - a.reduce((x, y) => x + y, 0); return a;
+  a[1] += 100 - a.reduce((x, y) => x + y, 0); return a;
 }
 function nps(pub) {
   const base = { Estudantes: .40, Professores: .50, 'Equipe gestora': .62 }[pub] + (st.nivel === 'escola' ? -.03 : st.nivel === 'secretaria' ? -.01 : 0) + dRec('nps' + pub, .12);
   const mk = (b, s) => { const P = Math.round(clamp(b + (hash(pub + s) - .5) * .08, .1, .9) * 100); const D = Math.round((100 - P) * (.3 + hash('d' + pub + s) * .25)); return { P, N: 100 - P - D, D, nps: P - D }; };
   const cur = mk(base, st.nivel + recorte()), ant = mk(base - .03, st.nivel + 'a' + recorte()), br = mk(base - .02, 'BR');
+  const est = st.nivel === 'secretaria' && !recorte(true).match(/regional|municipio|escola/) ? cur : mk(base - .005 + dRec('estnps' + pub, .04, false), 'EST' + recorte(false));
   const R = lvR().resp, n = { Estudantes: R.est[0], Professores: R.prof[0], 'Equipe gestora': R.gest[0] }[pub];
-  return { pub, ...cur, ant, br, n };
+  return { pub, ...cur, ant, br, est, n };
 }
 const ESCOLAS = [
   ['51000031', 'EE Integral Exemplo 31', 'Várzea Grande', 'Cuiabá', 612],
@@ -517,32 +543,60 @@ const ESCOLAS = [
   ['51000071', 'EE Integral Exemplo 71', 'Sinop', 'Sinop', 520],
   ['51000082', 'EE Integral Exemplo 82', 'Rondonópolis', 'Rondonópolis', 466],
   ['51000090', 'EE Integral Exemplo 90', 'Cáceres', 'Cáceres', 298],
-].map(([inep, nome, mun, reg, n]) => {
+  /* escolas de outras redes: só aparecem no nível ISG */
+  ['25000101', 'EE Integral PB 1', 'João Pessoa', '1ª Gerência', 540, 'PB'], ['25000107', 'EE Integral PB 7', 'Campina Grande', '7ª Gerência', 31, 'PB'],
+  ['32000201', 'EE Integral ES 1', 'Vitória', 'SRE Vitória', 470, 'ES'], ['32000204', 'EE Integral ES 4', 'Cariacica', 'SRE Cariacica', 395, 'ES'],
+  ['35000301', 'EE Integral SP 1', 'São Paulo', 'DE Centro', 610, 'SP'], ['35000303', 'EE Integral SP 3', 'São Paulo', 'DE Leste', 505, 'SP'],
+  ['22000409', 'EE Integral PI 9', 'Teresina', '9ª GRE', 330, 'PI'], ['22000404', 'EE Integral PI 4', 'Parnaíba', '4ª GRE', 285, 'PI'],
+  ['21000501', 'IEMA Integral 1', 'São Luís', 'IEMA São Luís', 410, 'MA - IEMA'],
+  ['31000601', 'EE Integral MG 1', 'Belo Horizonte', 'SRE Belo Horizonte', 580, 'MG'], ['31000602', 'EE Integral MG 2', 'Uberlândia', 'SRE Uberlândia', 360, 'MG'],
+].map(([inep, nome, mun, reg, n, rede = 'MT']) => {
   const g = r1(5.6 + hash(inep) * 2.8);
   const eix = BR.eixos.map((b, i) => r1(clamp(g + (hash(inep + i) - .5) * 1.6 + (i === 0 ? -.6 : i === 2 ? .4 : 0), 4, 9.4)));
-  return { inep, nome, mun, reg, n, geral: g, eixos: eix, abaixo: n < 50 };
+  return { inep, nome, mun, reg, rede, n, geral: g, eixos: eix, abaixo: n < 50 };
 });
+/* Escolas que o nível enxerga: ISG todas (ou as redes escolhidas), secretaria a rede MT, regional a regional Cuiabá */
+const escolasDoNivel = () => ESCOLAS.filter((e) => isISG() ? (vazio(st.p.rede) || st.p.rede.includes(e.rede)) : st.nivel === 'secretaria' ? e.rede === 'MT' : e.reg === 'Cuiabá');
 const escolasR = () => { const r = recorte(false); return r ? ESCOLAS.map((e) => ({ ...e, geral: r1(clamp(e.geral + dRec('g' + e.inep, 1, false), 4, 9.4)), eixos: e.eixos.map((v, i) => r1(clamp(v + dRec('x' + e.inep + i, 1, false), 4, 9.4))) })) : ESCOLAS; };
 const REGIONAIS = [['Cuiabá', 14, 7.1, [6.4, 7.3, 7.6, 6.9]], ['Sinop', 9, 6.9, [6.1, 7.2, 7.4, 6.8]], ['Rondonópolis', 11, 7.0, [6.3, 7.2, 7.5, 7.0]], ['Cáceres', 6, 6.6, [5.9, 6.9, 7.1, 6.5]]];
+const REDES = [['MT', REGIONAIS.map((r) => r[0])], ['PB', ['1ª Gerência', '7ª Gerência']], ['ES', ['SRE Vitória', 'SRE Cariacica']], ['SP', ['DE Centro', 'DE Leste']],
+  ['PI', ['9ª GRE', '4ª GRE']], ['MA - IEMA', ['IEMA São Luís']], ['MG', ['SRE Belo Horizonte', 'SRE Uberlândia']]];
+const redesSel = () => REDES.filter(([sg]) => !isISG() ? sg === 'MT' : vazio(st.p.rede) || st.p.rede.includes(sg));
+/* Uma linha por nome com a nota de cada componente (ajuste de 14/12, TB01 e TB02): usado para regionais e para redes */
+const linhaComps = (nome, es) => (i) => compsDo(i).map((c) => r1(clamp(c.nota + (es[i] - eixoData(i).nota) * .6 + (hash(nome + c.nome) - .5) * 1.6, 4, 9.5)));
+const regionaisR = () => redesSel().flatMap(([sg, regs]) => regs.map((r) => {
+  const mt = REGIONAIS.find((x) => x[0] === r && sg === 'MT');
+  const g0 = mt ? mt[2] : r1(6.3 + hash(r) * 1.5), es0 = mt ? mt[3] : BR.eixos.map((b, i) => r1(clamp(g0 + (hash(r + i) - .5) * 1.4 + (i === 0 ? -.5 : 0), 4, 9.4)));
+  const g = r1(g0 + dRec('rg' + r, 1, false)), es = es0.map((v, i) => r1(v + dRec('rg' + r + i, 1, false)));
+  return { nome: r, rede: sg, n: mt ? mt[1] : 4 + Math.round(hash(r + 'n') * 18), geral: g, eixos: es, comps: linhaComps(r, es) };
+}));
+/* Redes (só ISG): a nota de cada rede usa as respostas de todas as escolas dela */
+const redesR = () => redesSel().map(([sg]) => {
+  const g = sg === 'MT' ? NIVEIS.secretaria.nota[0] : r1(6.6 + hash('rede' + sg) * 1.2), es = BR.eixos.map((b, i) => sg === 'MT' ? NIVEIS.secretaria.eixos[i][0] : r1(clamp(b + (hash(sg + i) - .5) * 1.4, 4, 9.4)));
+  const gg = r1(g + dRec('rd' + sg, .8, false)), ee = es.map((v, i) => r1(v + dRec('rd' + sg + i, .8, false)));
+  return { nome: sg, n: sg === 'MT' ? 40 : 18 + Math.round(hash(sg + 'n') * 60), geral: gg, eixos: ee, comps: linhaComps(sg, ee) };
+});
 
 /* =====================================================================
    ESTADO
    ===================================================================== */
 const ABAS = [
   { id: 'visao', nome: 'Visão geral', h1: 'Como estamos?', p: 'Nota geral, quem respondeu, os 4 eixos e o que mais pesa no resultado.' },
-  { id: 'eixos', nome: 'Eixos', h1: 'Onde está o problema?', p: 'Escolha o eixo, leia os componentes e detalhe um componente para ver temas e perguntas.' },
-  { id: 'nps', nome: 'NPS e satisfação', h1: 'Eles recomendariam a escola?', p: 'Escolha o público e veja a recomendação, a divisão das respostas e a satisfação.' },
-  { id: 'comparar', nome: 'Comparar', h1: 'Quem priorizar?', p: 'Veja como as escolas se distribuem, compare todas numa tabela e escolha algumas para pôr lado a lado.', sem: ['escola'] },
-  { id: 'evolucao', nome: 'Evolução', h1: 'Estamos melhorando?', p: 'A nota geral e os 4 eixos ao longo dos ciclos, contra o Brasil. Role para ver cada um.' },
-  { id: 'perguntas', nome: 'Explorar perguntas', h1: 'Por que esta nota?', p: 'Escolha eixo, componente e tema e veja como cada pergunta foi respondida e por quem.' },
+  { id: 'eixos', nome: 'Eixos', h1: 'Onde está o problema?', p: 'Escolha o eixo no cartão Filtros. Depois, escolha um componente ao lado de "Detalhe do componente".' },
+  { id: 'nps', nome: 'NPS e satisfação', h1: 'Eles recomendariam a escola?', p: 'O NPS dos 3 públicos no alto. Para o detalhe, escolha um público ao lado de "Detalhe de".' },
+  { id: 'comparar', nome: 'Comparar', h1: 'Quem priorizar?', p: 'Veja como as escolas se distribuem e compare todas na tabela. Para pôr lado a lado, escolha até 4 no filtro da seção.', sem: ['escola'] },
+  { id: 'evolucao', nome: 'Evolução', h1: 'Estamos melhorando?', p: 'A nota geral e os 4 eixos ao longo dos ciclos. Para ver os componentes, escolha um eixo na última seção.' },
+  { id: 'perguntas', nome: 'Explorar perguntas', h1: 'Por que esta nota?', p: 'Escolha eixo, componente e tema no cartão Filtros. Para ver as alternativas, escolha uma pergunta na seção dela.' },
   { id: 'sobre', nome: 'Sobre os dados', h1: 'Sobre os dados', p: 'Como ler cada aba, como as notas são calculadas e o que significa cada termo.', site: true },
 ];
 const st = {
   nivel: 'regional', aba: 'visao', notas: false, pins: true, // anotações ocultas por padrão (pedido de 11/12)
-  p: { ano: '2025', etapa: 'EF2 Integral', pub: 'Estudantes', modalidade: null, regional: null, municipio: null, escola: null,
+  p: { ano: '2025', etapa: 'EF2 Integral', pub: 'Estudantes', modalidade: null, cargaH: null, implant: null, rede: [], mesmas: 'Todas as escolas', cLadoRede: ['MT', 'PB'],
+       regional: null, municipio: null, escola: null,
        eixo: 'Condição de Operação', comp: null, serie: null,
-       cEixo: null, cValor: 'Nota', cBusca: null, cLado: ['EE Integral Exemplo 12', 'EE Integral Exemplo 31'],
-       qEixo: 'Condição de Operação', qComp: 'Alimentação Escolar', qTema: null, qPub: null },
+       cEixo: null, cValor: 'Nota', cBusca: null, cLado: ['EE Integral Exemplo 12', 'EE Integral Exemplo 31'], cLadoReg: ['Cuiabá', 'Sinop'],
+       evEixo: 'Condição de Operação',
+       qEixo: 'Condição de Operação', qComp: 'Alimentação Escolar', qTema: null, qPub: null, qPerg: null },
 };
 
 /* =====================================================================
@@ -584,17 +638,27 @@ function textCard(o) { return `<section class="dc textcard" style="grid-column: 
 const PARAMS = {
   ano: { label: 'Ano', options: ['2025', '2024'], required: true },
   etapa: { label: 'Etapa', options: ['EF2 Integral', 'EM Integral', 'EM em transição'], required: true },
-  modalidade: { label: 'Modalidade', options: ['SIT', 'PEI', 'Outra'] },
-  regional: { label: 'Regional', options: () => st.nivel === 'secretaria' ? REGIONAIS.map((r) => r[0]) : ['Cuiabá'] },
-  municipio: { label: 'Município', options: () => st.nivel === 'escola' ? ['Cuiabá'] : ['Cuiabá', 'Várzea Grande', 'Santo Antônio de Leverger', 'Chapada dos Guimarães'] },
-  escola: { label: 'Escola', search: true, options: () => st.nivel === 'escola' ? ['EE Integral Exemplo 12'] : ESCOLAS.filter((e) => st.nivel === 'secretaria' || e.reg === 'Cuiabá').map((e) => e.nome) },
+  /* Ajuste de 14/12 (TB02): opções por extenso, como lista fixa "valor,rótulo" do Metabase. As opções vêm da rede. */
+  modalidade: { label: 'Modalidade', options: ['Integral técnica', 'Integral propedêutica', 'Outra'] },
+  cargaH: { label: 'Carga horária', options: ['7 horas', '9 horas'] },
+  /* Só no nível ISG (ajuste de 14/12): rede editável e filtros internos */
+  rede: { label: 'Rede', multi: true, isg: true, options: () => REDES.map((r) => r[0]) },
+  implant: { label: 'Ano de implantação', isg: true, options: ['Até 2018', '2019 a 2021', '2022 em diante'] },
+  mesmas: { label: 'Escolas na série', isg: true, required: true, options: ['Todas as escolas', 'Só as presentes nos 2 ciclos'] },
+  cLadoRede: { label: 'Redes', multi: true, isg: true, options: () => REDES.map((r) => r[0]) },
+  regional: { label: 'Regional', options: () => amplo() ? regionaisR().map((r) => r.nome) : ['Cuiabá'] },
+  municipio: { label: 'Município', options: () => st.nivel === 'escola' ? ['Cuiabá'] : isISG() ? [...new Set(escolasDoNivel().map((e) => e.mun))] : ['Cuiabá', 'Várzea Grande', 'Santo Antônio de Leverger', 'Chapada dos Guimarães'] },
+  escola: { label: 'Escola', search: true, options: () => st.nivel === 'escola' ? ['EE Integral Exemplo 12'] : escolasDoNivel().map((e) => e.nome) },
   eixo: { label: 'Eixo', options: EIXOS.map((e) => e.nome), required: true },
   comp: { label: 'Componente', options: () => EIXOS.find((e) => e.nome === st.p.eixo).comps },
   serie: { label: 'Série', options: ['6º ano', '7º ano', '8º ano', '9º ano'] },
   cEixo: { label: 'Abrir eixo', options: EIXOS.map((e) => e.nome) },
   cValor: { label: 'Valor', options: ['Nota', 'Diferença ao Brasil'], required: true },
-  cBusca: { label: 'Buscar escola', search: true, options: () => ESCOLAS.filter((e) => st.nivel === 'secretaria' || e.reg === 'Cuiabá').map((e) => e.nome) },
-  cLado: { label: 'Escolas', multi: true, search: true, options: () => ESCOLAS.filter((e) => st.nivel === 'secretaria' || e.reg === 'Cuiabá').map((e) => e.nome) },
+  cBusca: { label: 'Buscar escola', search: true, options: () => escolasDoNivel().map((e) => e.nome) },
+  cLado: { label: 'Escolas', multi: true, search: true, options: () => escolasDoNivel().map((e) => e.nome) },
+  cLadoReg: { label: 'Regionais', multi: true, options: () => regionaisR().map((r) => r.nome) },
+  evEixo: { label: 'Eixo', options: EIXOS.map((e) => e.nome), required: true },
+  qPerg: { label: 'Pergunta', search: true, options: () => perguntasDaAba().map((q) => q.texto) },
   qEixo: { label: 'Eixo', options: EIXOS.map((e) => e.nome), required: true },
   qComp: { label: 'Componente', options: () => EIXOS.find((e) => e.nome === st.p.qEixo).comps },
   qTema: { label: 'Tema', options: () => st.p.qComp ? TEMAS[st.p.qComp] : EIXOS.find((e) => e.nome === st.p.qEixo).comps.flatMap((c) => TEMAS[c]) },
@@ -613,10 +677,10 @@ function param(k, n) {
 /* Ajuste de 10/12: os filtros comuns saem da barra do topo e vão para um cartão de título "Filtros" (filtro em cartão de título, Metabase 56+) */
 let usouFiltros = false;
 /* Ordem pela hierarquia dos dados: tempo e recorte › rede (regional › município › escola) › instrumento (eixo › componente › tema) › público › medida */
-const ORDEM_FILTROS = ['ano', 'etapa', 'modalidade', 'regional', 'municipio', 'escola', 'cBusca', 'cLado', 'eixo', 'cEixo', 'qEixo', 'comp', 'qComp', 'qTema', 'qPub', 'pub', 'serie', 'cValor'];
-const FILTROS_COMUNS = ['ano', 'etapa', 'modalidade', 'regional', 'municipio', 'escola'];
+const ORDEM_FILTROS = ['ano', 'etapa', 'modalidade', 'cargaH', 'implant', 'mesmas', 'rede', 'regional', 'municipio', 'escola', 'cBusca', 'cLado', 'cLadoReg', 'cLadoRede', 'eixo', 'cEixo', 'evEixo', 'qEixo', 'comp', 'qComp', 'qTema', 'qPerg', 'qPub', 'pub', 'serie', 'cValor'];
+const FILTROS_COMUNS = ['ano', 'etapa', 'modalidade', 'cargaH', 'implant', 'rede', 'regional', 'municipio', 'escola'];
 const dataBar = (extra = [], pins = {}) => { usouFiltros = true; const sem = pins.sem || [];
-  const ks = ORDEM_FILTROS.filter((k) => (FILTROS_COMUNS.includes(k) && !sem.includes(k)) || extra.includes(k));
+  const ks = ORDEM_FILTROS.filter((k) => ((FILTROS_COMUNS.includes(k) && !sem.includes(k)) || extra.includes(k)) && (!PARAMS[k].isg || isISG()));
   return `<div class="mb-grid mb-fgrid">${heading({ text: 'Filtros', pin: 'F', filters: ks.map((k) => param(k, pins[k])).join('') })}</div>`; };
 
 /* Trend (smart scalar): número + até 3 comparações */
@@ -646,10 +710,10 @@ function donut(parts, o = {}) {
     if (pc >= 12) { const [lx, ly] = P((a0 + a1) / 2, (R + r) / 2); labels += `<text x="${lx}" y="${ly + 3.5}" text-anchor="middle" font-size="9.5" font-weight="900" fill="${p.fg || '#fff'}">${pc}%</text>`; }
     a0 = a1;
   });
-  return `<svg viewBox="0 0 120 116" style="width:100%;height:calc(100% - 22px);display:block;overflow:visible">${paths}${labels}
+  return `<svg viewBox="0 0 120 116" style="width:100%;height:calc(100% - 38px);display:block;overflow:visible">${paths}${labels}
     <text x="${cx}" y="${cy + 2}" text-anchor="middle" font-size="15" font-weight="900" fill="#4C5773">${f0(tot)}</text>
     <text x="${cx}" y="${cy + 13}" text-anchor="middle" font-size="7" font-weight="700" fill="#949AAB" letter-spacing=".5">TOTAL</text></svg>
-    <div class="lg" style="justify-content:center;margin:2px 0 0;font-size:11px;gap:10px;flex-wrap:nowrap;white-space:nowrap;overflow:hidden">${parts.map((p) => `<span><i style="background:${p.c}"></i>${p.l}</span>`).join('')}</div>`;
+    <div class="lg" style="justify-content:center;margin:2px 0 0;font-size:11px;gap:2px 10px;flex-wrap:wrap;white-space:nowrap">${parts.map((p) => `<span><i style="background:${p.c}"></i>${p.l}</span>`).join('')}</div>`;
 }
 
 /* Gauge: faixas estáticas, com rótulo de faixa e valores de corte */
@@ -736,7 +800,12 @@ function table(cols, rows, o = {}) {
       return `<td class="${c.num ? 'num' : ''} ${c.wrap ? 'wrap' : ''} ${c.cls || ''}" style="${cell.bg ? `background:${cell.bg};` : ''}${cell.fw ? 'font-weight:900;' : ''}">${cell.v ?? ''}</td>`;
     }).join('')}</tr>`).join('')}</tbody></table>${o.more ? `<div class="more-rows">${o.more}</div>` : ''}`;
 }
-const mini = (v, max = 10) => `<span class="mini">${f1(v)}<i style="--w:${(v / max) * 100}%"></i></span>`;
+/* Coluna de nota: só o número (ajuste de 14/12, pedido do Angelo: sem a mini barra) */
+const mini = (v) => f1(v);
+const miniPct = (p) => `<span class="mini">${p}%<i style="--w:${p}%"></i></span>`; /* coluna "%" com mini barra, opção de coluna da tabela */
+/* Ajuste de 14/12 (TB02, 00:20:37): "vs. estado" é a 3ª comparação do Trend, só nos níveis regional e escola */
+const comEstado = () => st.nivel === 'regional' || st.nivel === 'escola';
+const cmps3 = (ant, br, est) => [['vs. ano anterior', ant], ['vs. Brasil', br], ...(comEstado() ? [['vs. estado', est]] : [])];
 /* Formatação condicional: cor única por regra (alta e queda) e faixa de cor (mapa de calor) */
 const tint = (d) => ({ v: sg(d), bg: d >= .05 ? 'rgba(132,187,76,.22)' : d <= -.05 ? 'rgba(237,110,110,.22)' : '' });
 const HEAT = ['#F4A7A0', '#F8C98E', '#FBE7A1', '#C9E7B4', '#8FD0A0'];
@@ -773,17 +842,17 @@ VIEWS.visao = () => {
   const mud = [...mudou.slice(0, 3), ...mudou.slice(-3)];
   const tabTop = (rows) => table([{ t: 'Componente · eixo' }, { t: 'Nota', num: 1 }, { t: 'vs Brasil', num: 1 }],
     rows.map((c) => [`${c.nome}<br><span style="color:#949AAB;font-size:11px">${c.eixo}</span>`, mini(c.nota), tint(c.nota - c.br)]));
-  return embed(dataBar() + grid([
-    card({ w: 8, h: 5, pin: 1, title: 'Nota geral', desc: 'Resume as respostas de todos os públicos nos 4 eixos, de 0 a 10. Compare com o ano anterior e com o Brasil: não há faixa oficial de bom ou ruim.' + sobre('Nota geral'),
-      body: trend(nota, [['vs. ano anterior', ant], ['vs. Brasil', BR.nota]]) }),
+  return embed(dataBar([], isISG() ? { rede: 'I2' } : {}) + grid([
+    card({ w: 8, h: 5, pin: 1, title: 'Nota geral', desc: `Resume as respostas de todos os públicos nos 4 eixos, de 0 a 10. Compare com o ano anterior, com o Brasil${comEstado() ? ' e com o estado' : ''}: não há faixa oficial de bom ou ruim.` + sobre('Nota geral'),
+      body: trend(nota, cmps3(ant, BR.nota, ESTADO().nota)) }),
     heading({ w: 16, text: 'Quem respondeu', pin: 2 }),
-    donutCard('Estudantes', R.est[0], R.est[1], 'Faltaram', 'Respostas válidas de estudantes contra o total de matrículas. O mínimo por escola é 15% das matrículas.' + sobre('Quem respondeu')),
-    donutCard('Professores', R.prof[0], R.prof[1], 'Faltaram', 'Professores que responderam contra o quadro de professores. Mínimo de 3 por escola.' + sobre('Quem respondeu')),
-    donutCard('Equipe gestora', R.gest[0], R.gest[1], 'Faltaram', 'Direção, coordenação pedagógica e CAF. Mínimo de 1 resposta da direção por escola.' + sobre('Quem respondeu')),
+    donutCard('Estudantes', R.est[0], R.est[1], 'Não responderam', 'Respostas válidas de estudantes contra o total de matrículas. O mínimo por escola é 15% das matrículas.' + sobre('Quem respondeu')),
+    donutCard('Professores', R.prof[0], R.prof[1], 'Não responderam', 'Professores que responderam contra o quadro de professores. Mínimo de 3 por escola.' + sobre('Quem respondeu')),
+    donutCard('Equipe gestora', R.gest[0], R.gest[1], 'Não responderam', 'Direção, coordenação pedagógica e CAF. Mínimo de 1 resposta da direção por escola.' + sobre('Quem respondeu')),
     card({ w: 4, h: 4, title: 'Escolas', desc: 'Escolas com respostas suficientes para entrar na conta. Socioeducativas e etapa mista ficam fora.' + sobre('Quem entra na conta'),
       body: donut([{ l: 'Suficiente', v: R.esc[0], c: '#5B2BA8' }, { l: 'Abaixo', v: R.esc[1] - R.esc[0], c: '#F0A58F', fg: '#4C5773' }]) }),
     heading({ text: 'Os 4 eixos', pin: 3 }),
-    ...[0, 1, 2, 3].map((i) => { const e = eixoData(i); return card({ w: 6, h: 4, title: e.nome, desc: `Nota do eixo ${e.nome}, de 0 a 10.` + sobre(e.nome), body: trend(e.nota, [['vs. ano anterior', e.ant], ['vs. Brasil', e.br]]) }); }),
+    ...[0, 1, 2, 3].map((i) => { const e = eixoData(i); return card({ w: 6, h: 4, title: e.nome, desc: `Nota do eixo ${e.nome}, de 0 a 10.` + sobre(e.nome), body: trend(e.nota, cmps3(e.ant, e.br, e.est)) }); }),
     heading({ text: 'O que mais pesa no resultado' }),
     card({ w: 8, h: 6, title: 'Pontos fortes', desc: 'Os 5 componentes com maior nota no recorte. A coluna "vs Brasil" fica verde quando a nota está acima do Brasil.' + sobre('Pontos fortes e de atenção'), body: tabTop(top) }),
     card({ w: 8, h: 6, title: 'Pontos de atenção', desc: 'Os 5 componentes com menor nota no recorte.' + sobre('Pontos fortes e de atenção'), body: tabTop(bot) }),
@@ -791,6 +860,11 @@ VIEWS.visao = () => {
       body: rowChart(mud.map((c) => ({ l: c.nome, v: [c.d > 0 ? c.d : null, c.d < 0 ? c.d : null] })), [{ l: 'Alta', c: '#12805C' }, { l: 'Queda', c: '#C8381A' }],
         { min: -1, max: 1, lw: 130, fmt: (v) => sg(v), ticks: ['−1', '−0,5', '0', '+0,5', '+1'] }) }),
   ]), 'EMBED METABASE · dashboard "Visão geral"') + notesBox([
+    ...(isISG() ? [
+      ['I1', `<b>Nível ISG</b> (ajuste de 14/12): visão do time operacional, sem restrição. O gestor de acesso (Keycloak) reconhece o domínio do e-mail do ISG e entrega este nível; na simulação, ele é o botão "ISG" em "Ver como". São os mesmos 6 dashboards da ponta. O backend assina o token com a trava de rede vazia (<code>[]</code>), que libera todas as redes; para a ponta, a rede nunca vai vazia (seção 4 do plano). O comportamento da lista vazia ainda não foi testado. ${S.ok} ${S.t('T23')}`],
+      ['I2', `Filtros só do ISG: <b>Rede</b> (várias ao mesmo tempo) e <b>Ano de implantação</b>, no cartão "Filtros". No Metabase, cada parâmetro é travado ou editável no dashboard inteiro, não por token. Por isso o filtro Rede editável existe no dashboard de todos e fica escondido para a ponta com <code>hidden-parameters</code>. A trava de rede é outro parâmetro, sobre a mesma coluna: mesmo que alguém mostre o widget, os dados continuam presos à rede da pessoa. ${S.t('T20')}`],
+      ['I6', `Sem rede escolhida, o recorte do ISG é o Brasil inteiro: "vs. Brasil" dá "Sem mudança". "vs. estado" não aparece no ISG, que vê várias redes. Os dados fictícios de regionais, municípios e escolas são de MT, com algumas escolas de exemplo das outras redes. ${S.ok}`],
+    ] : []),
     ['G1', `Título e subtítulo da aba ("Como estamos?") saíram do dashboard. Moram no site, acima do embed, e mudam junto com a aba. ${S.site}`],
     ['G2', `O (i) de cada cartão é a <b>descrição da pergunta</b>. Passe o mouse para ver. A documentação não diz se ele aparece no embed convidado. Vira o teste T27. Se não aparecer, sai, e o texto fica só em Sobre os dados, que já recebeu todos. ${S.t('T27')}`],
     ['G3', `Rodapé de cartão <b>não existe</b> no Metabase. Cada cartão tem só título, (i) e menu. <b>Todo cartão de pergunta tem download</b> (.csv, .xlsx, .json e .png nos gráficos): vem ligado no convidado, e desligar é pago. A simulação mostra o ícone sempre; se no Metabase ele só aparece ao passar o mouse não é documentado (T27). A legenda é automática, no topo do gráfico. Textos de rodapé ("pp: pontos percentuais", "ordenado por") foram para o (i) e para Sobre os dados. ${S.no} ${S.t('T27')}`],
@@ -799,6 +873,10 @@ VIEWS.visao = () => {
     ['2', `Quem respondeu: <b>4 roscas, uma por cartão</b>, sob um título comum. Não cabe mais de uma rosca por cartão. O anel duplo (sunburst) cabe num cartão só, mas estudantes ocupariam 90% do anel. O centro mostra o <b>total</b> (as matrículas), não os respondentes. O número de respondentes aparece ao passar o mouse na fatia. Ícone não existe. ${S.ok}`],
     ['3', `Os 4 eixos usam o mesmo Trend da nota geral. ${S.ok}`],
     ['4', `"O que mudou <b>em relação ao ano anterior</b>": o título não fixa 2024. A regra vale para todos os cartões: a comparação do Trend é "período anterior", e o ano anda sozinho. Verde e vermelho vêm de duas séries ("Alta" e "Queda"). ${S.t('T26')}`],
+    ['G5', `Ajuste de 14/12 (TB02): <b>cada aba tem uma cor</b>, no ícone do botão, no sublinhado e no selo do título, para orientar nas formações. Ícone e cor ficam no site, fora do embed: dentro do Metabase não há ícone nem cor de fundo de cartão. O subtítulo de cada aba virou instrução de uso dos filtros. ${S.site}`],
+    ['5', `Ajuste de 14/12 (TB02): a legenda das roscas troca "Faltaram" por <b>"Não responderam"</b>. "Faltaram" soava como falta à aula. O nome da série é texto livre. ${S.ok}`],
+    ['6', `Ajuste de 14/12 (TB02): na regional e na escola, nota geral e eixos ganham a 3ª comparação, <b>"vs. estado"</b>. O Trend aceita até 3 comparações, e uma delas pode vir de outra coluna. A média do estado é calculada na consulta: respeita ano, etapa, modalidade e carga horária, e ignora as travas de regional e escola. Na secretaria a comparação sai, porque o recorte já é o estado: pede um dashboard por nível ou aceitar "Sem mudança". ${S.ok} ${S.t('T28')}`],
+    ['7', `Ajuste de 14/12 (TB02): novo filtro comum <b>Carga horária</b> (7 horas, 9 horas) e Modalidade <b>por extenso</b> (integral técnica, integral propedêutica). As opções vêm de uma lista fixa "valor,rótulo", que mostra o rótulo e filtra pelo valor. As opções reais dependem da rede. O recorte quilombola ou indígena não entrou: depende de o dado existir na base. ${S.ok}`],
   ]);
 };
 
@@ -809,25 +887,31 @@ VIEWS.eixos = () => {
   const pubs = [['Estudantes', lv.resp.est[0], lv.resp.est[1]], ['Professores', lv.resp.prof[0], lv.resp.prof[1]], ['Equipe gestora', Math.round(lv.resp.gest[0] * .4), Math.round(lv.resp.gest[1] * .4)], ['Coord. pedagógica', Math.round(lv.resp.gest[0] * .35), Math.round(lv.resp.gest[1] * .4)], ['CAF', Math.max(1, Math.round(lv.resp.gest[0] * .08)), Math.round(lv.resp.gest[1] * .25)]];
   const comp = st.p.comp && EIXOS[ei].comps.includes(st.p.comp) ? st.p.comp : null;
   const temas = comp ? temasDo(comp) : EIXOS[ei].comps.flatMap((c) => temasDo(c)).sort((a, b) => a.nota - b.nota).slice(0, 6);
-  const pergs = (comp ? perguntasDo(comp) : EIXOS[ei].comps.flatMap((c) => perguntasDo(c))).sort((a, b) => a.nota - b.nota).slice(0, 5);
+  const todas = (comp ? perguntasDo(comp) : EIXOS[ei].comps.flatMap((c) => perguntasDo(c))).sort((a, b) => a.nota - b.nota);
+  const pergs = todas.slice(0, 5), melhores = todas.slice(-5).reverse();
+  const tabPerg = (rows) => table([{ t: 'Pergunta', wrap: 1 }, { t: 'Quem responde' }, { t: 'Nota', num: 1 }], rows.map((q) => [q.texto, q.quem, mini(q.nota)]));
   return embed(dataBar(['eixo'], { eixo: 1 }) + grid([
-    card({ w: 4, h: 5, title: 'Nota do eixo', desc: 'Junta as notas dos componentes deste eixo, de 0 a 10.' + sobre(e.nome), body: trend(e.nota, [['vs. ano anterior', e.ant], ['vs. Brasil', e.br]]) }),
+    card({ w: 4, h: 5, title: 'Nota do eixo', desc: 'Junta as notas dos componentes deste eixo, de 0 a 10.' + sobre(e.nome), body: trend(e.nota, cmps3(e.ant, e.br, e.est)) }),
     heading({ w: 20, text: 'Quem respondeu este eixo', pin: 2 }),
     ...pubs.map(([p, n, b]) => card({ w: 4, h: 4, title: p, desc: 'Pessoas deste público que responderam às perguntas do eixo, contra o total esperado. Abaixo de 5 respostas, o recorte por público fica oculto.' + sobre('Quem respondeu'),
-      body: donut([{ l: 'Responderam', v: n, c: '#5B2BA8' }, { l: 'Faltaram', v: Math.max(b - n, 1), c: '#E3E6EB', fg: '#4C5773' }]) })),
+      body: donut([{ l: 'Responderam', v: n, c: '#5B2BA8' }, { l: 'Não responderam', v: Math.max(b - n, 1), c: '#E3E6EB', fg: '#4C5773' }]) })),
     card({ w: 24, h: comps.length > 8 ? 7 : comps.length > 4 ? 5 : 4, title: `Componentes do eixo, da menor para a maior nota`, desc: 'Cada linha é um componente. As colunas de variação ficam verdes ou vermelhas pela formatação condicional.' + sobre('Componentes'),
       body: table([{ t: 'Componente' }, { t: 'Nota', num: 1 }, { t: 'vs ano anterior', num: 1 }, { t: 'Brasil', num: 1 }, { t: 'vs Brasil', num: 1 }],
         comps.map((c) => [c.nome, mini(c.nota), tint(c.nota - c.ant), f1(c.br), tint(c.nota - c.br)])) }),
-    heading({ text: 'Detalhe do componente', filters: param('comp', 3) }),
-    card({ w: 12, h: 6, title: comp ? `Temas de ${comp}` : 'Temas com menor nota no eixo', desc: 'Um componente se divide em temas. Barra roxa: nota do tema. Barra azul: Brasil.' + sobre('Temas'),
-      body: rowChart(temas.map((t) => ({ l: t.nome, v: [t.nota, t.br] })), [{ l: 'Nota', c: '#5B2BA8' }, { l: 'Brasil', c: '#0A7FA6' }], { lw: 180, ticks: ['0', '2', '4', '6', '8', '10'] }) }),
-    card({ w: 12, h: 6, title: comp ? `Perguntas com menor nota em ${comp}` : 'Perguntas com menor nota no eixo', desc: 'As perguntas com a nota mais baixa. Para ver todas, use a aba Explorar perguntas.' + sobre('Perguntas com menor nota'),
-      body: table([{ t: 'Pergunta', wrap: 1 }, { t: 'Quem responde' }, { t: 'Nota', num: 1 }], pergs.map((q) => [q.texto, q.quem, mini(q.nota)])) }),
+    heading({ text: 'Detalhe do componente: escolha um componente ao lado', pin: 5, filters: param('comp', 3) }),
+    card({ w: 24, h: temas.length > 4 ? 7 : 5, title: comp ? `Temas de ${comp}` : 'Temas com menor nota no eixo', desc: 'Um componente se divide em temas. Barra roxa: nota do tema. Barra azul: Brasil.' + sobre('Temas'),
+      body: rowChart(temas.map((t) => ({ l: t.nome, v: [t.nota, t.br] })), [{ l: 'Nota', c: '#5B2BA8' }, { l: 'Brasil', c: '#0A7FA6' }], { lw: 220, ticks: ['0', '2', '4', '6', '8', '10'] }) }),
+    card({ w: 12, h: 6, title: comp ? `Perguntas com menor nota em ${comp}` : 'Perguntas com menor nota no eixo', desc: 'As 5 perguntas com a nota mais baixa: o que precisa evoluir. Para ver todas, use a aba Explorar perguntas.' + sobre('Perguntas com menor e maior nota'),
+      body: tabPerg(pergs) }),
+    card({ w: 12, h: 6, pin: 6, title: comp ? `Perguntas com maior nota em ${comp}` : 'Perguntas com maior nota no eixo', desc: 'As 5 perguntas com a nota mais alta: o que manter. Mesma consulta do cartão ao lado, em ordem inversa.' + sobre('Perguntas com menor e maior nota'),
+      body: tabPerg(melhores) }),
   ]), 'EMBED METABASE · dashboard "Eixos"') + notesBox([
     ['1', `Seletor de eixo: <b>dentro do cartão "Filtros"</b>, depois de Escola, pela hierarquia dos dados. Sempre com valor e o 1º eixo como padrão. Filtro em cartão de título é gratuito desde a versão 56. Não é documentado se aparece no embed convidado. Plano B: botões no site. ${S.ok} ${S.t('T29')}`],
     ['2', `Quem respondeu este eixo: 5 roscas, como na Visão geral. ${S.ok}`],
     ['3', `Componente: no título <b>"Detalhe do componente"</b>, ao lado, porque só muda os 2 cartões dessa seção. Em cascata com o Eixo do cartão "Filtros": a cascata é ligação entre filtros e não depende de onde o widget fica. <b>Fica sem valor padrão</b>: um padrão fixo, como "Recursos Financeiros", some quando o eixo muda. Sem valor, os cartões mostram o eixo todo, como no v1. ${S.ok} ${S.t('T29')}`],
     ['4', `Clicar numa linha da tabela para escolher o componente não funciona no convidado: o clique só abre URL. Por isso o seletor. ${S.no}`],
+    ['5', `Ajuste de 14/12 (TB01): o título da seção vira <b>instrução</b>, "escolha um componente ao lado". Texto de ajuda no próprio widget de filtro não existe. O texto do cartão de título é livre, numa linha e sem Markdown. ${S.ok} ${S.t('T29')}`],
+    ['6', `Ajuste de 14/12 (TB01 e TB02): novo cartão <b>"Perguntas com maior nota"</b>, ao lado de "menor nota", para a devolutiva mostrar o que manter e o que evoluir. É a mesma consulta, em ordem inversa. Os temas passam a ocupar a linha inteira. ${S.ok}`],
   ]);
 };
 
@@ -836,66 +920,97 @@ VIEWS.nps = () => {
   const parts = [['Promotores (9 e 10)', 'P'], ['Neutros (7 e 8)', 'N'], ['Detratores (0 a 6)', 'D']];
   const sat = SATISFACAO[pub];
   const satRows = sat ? sat.map((it) => { const s = hash(it + pub + st.nivel); let a = [Math.round(20 + s * 25), Math.round(38 + s * 10)]; a.push(Math.round((100 - a[0] - a[1]) * .65)); a.push(100 - a[0] - a[1] - a[2]); return { l: it, v: a }; }).sort((a, b) => b.v[0] - a.v[0]) : [];
-  return embed(dataBar(['pub'], { pub: 1 }) + grid([
-    card({ w: 9, h: 4, pin: 2, title: `NPS · ${pub}`, desc: 'De 0 a 10, o quanto você recomendaria a escola. NPS = % de promotores menos % de detratores, de −100 a 100. As faixas são fixas.' + sobre('NPS'), body: gauge(x.nps) }),
-    card({ w: 5, h: 4, title: 'Variação do NPS', desc: 'O mesmo NPS do gauge, comparado com o ano anterior e com o Brasil. O gauge não mostra variação.' + sobre('NPS'),
-      body: trend(x.nps, [['vs. ano anterior', x.ant.nps], ['vs. Brasil', x.br.nps]], { fmt: (v) => String(Math.round(v)) }) }),
-    card({ w: 10, h: 4, title: 'Promotores, neutros e detratores por público', desc: 'Os 3 públicos lado a lado. Cada barra soma 100% de quem respondeu. Este cartão não muda com o botão de público.' + sobre('NPS'),
-      body: stack100(all.map((y) => ({ l: y.pub, v: [y.P, y.N, y.D] })), ['Promotores', 'Neutros', 'Detratores'], ['#12805C', '#C9C5D3', '#C8381A'], { lw: 110 }) }),
-    heading({ text: `Detalhe de ${pub}`, pin: 3, filters: param('serie', 5) }),
-    ...parts.map(([l, k]) => card({ w: 6, h: 4, title: l, desc: 'Parte de quem respondeu, em %. As variações também são em %. Pontos percentuais (pp) não aparecem no Trend.' + sobre('NPS'),
-      body: trend(x[k], [['vs. ano anterior', x.ant[k]], ['vs. Brasil', x.br[k]]], { fmt: (v) => String(Math.round(v)), suf: '%', inverte: k === 'D' }) })),
-    card({ w: 6, h: 4, title: 'Respostas', desc: 'Número de pessoas deste público que responderam à pergunta de recomendação.', body: `<div class="trend"><div class="val">${f0(x.n)}</div><div class="cmp">pessoas responderam</div></div>` }),
-    card({ w: 24, h: sat ? 7 : 3, pin: 4, title: `Satisfação por item · ${pub}`, empty: !sat, desc: 'Professores e equipe gestora avaliam aspectos da escola em 4 níveis. Estudantes não respondem estes itens.' + sobre('Satisfação'),
+  const fN = (v) => String(Math.round(v));
+  return embed(dataBar() + grid([
+    ...all.map((y, j) => card({ w: 8, h: 4, pin: j === 0 ? 2 : 0, title: `NPS · ${y.pub}`, desc: `NPS de ${y.pub.toLowerCase()}: % de promotores (notas 9 e 10) menos % de detratores (notas 0 a 6), de −100 a 100. Não é uma nota de 0 a 10.` + sobre('NPS'),
+      body: trend(y.nps, cmps3(y.ant.nps, y.br.nps, y.est.nps), { fmt: fN }) })),
+    card({ w: 24, h: 4, pin: 6, title: 'Promotores, neutros e detratores por público', desc: 'Os 3 públicos lado a lado. Cada barra soma 100% de quem respondeu. A nota de 0 a 10 de cada grupo está na legenda.' + sobre('Promotores, neutros e detratores'),
+      body: stack100(all.map((y) => ({ l: y.pub, v: [y.P, y.N, y.D] })), ['Promotores (notas 9 e 10)', 'Neutros (notas 7 e 8)', 'Detratores (notas 0 a 6)'], ['#12805C', '#C9C5D3', '#C8381A'], { lw: 110 }) }),
+    heading({ text: `Detalhe de ${pub}: escolha o público ao lado`, pin: 3, filters: param('pub', 1) + param('serie', 5) }),
+    card({ w: 9, h: 4, title: `Faixa do NPS · ${pub}`, desc: 'O NPS do público escolhido sobre 4 faixas fixas: Crítica, Aperfeiçoamento, Qualidade e Excelência.' + sobre('Faixas do NPS'), body: gauge(x.nps) }),
+    ...parts.map(([l, k]) => card({ w: 5, h: 4, title: l, desc: 'Parte de quem respondeu, em %. As variações também são em %. Pontos percentuais (pp) não aparecem no Trend.' + sobre('Promotores, neutros e detratores'),
+      body: trend(x[k], [['vs. ano anterior', x.ant[k]], ['vs. Brasil', x.br[k]]], { fmt: fN, suf: '%', inverte: k === 'D' }) })),
+    card({ w: 4, h: sat ? 7 : 3, title: 'Respostas', desc: 'Número de pessoas deste público que responderam à pergunta de recomendação.', body: `<div class="trend"><div class="val">${f0(x.n)}</div><div class="cmp">pessoas responderam</div></div>` }),
+    card({ w: 20, h: sat ? 7 : 3, pin: 4, title: `Satisfação por item · ${pub}`, empty: !sat, desc: 'Professores e equipe gestora avaliam aspectos da escola em 4 níveis. Estudantes não respondem estes itens.' + sobre('Satisfação'),
       body: sat ? stack100(satRows, SAT_LBL, SAT_COR, { lw: 230 }) : '' }),
   ]), 'EMBED METABASE · dashboard "NPS"') + notesBox([
-    ['1', `Público: <b>filtro no cartão "Filtros"</b>, depois de Escola (ajuste de 10/12; antes eram botões do site). Valor único, sempre com valor, Estudantes como padrão. Liga ao gauge, à variação, aos cartões de detalhe e à satisfação. A barra "por público" fica sem ligação e mostra os 3 sempre. Não recarrega o embed. ${S.ok}`],
-    ['2', `Gauge com rótulos: as 4 faixas têm nome e cor, e os cortes (−100, 0, 50, 75, 100) estão no arco. A documentação aceita rótulo opcional em cada faixa, mas não diz se aparece no gráfico. ${S.t('T30')}`],
-    ['3', `Promotores, neutros e detratores voltaram como <b>3 cartões Trend</b>, abaixo da barra por público, mais o número de respostas. Diferença do v1: a variação sai em %, não em pontos percentuais. Detratores com cor invertida: cair é bom. ${S.ok} ${S.t('T28')}`],
+    ['1', `Ajuste de 14/12 (TB02): Público sai do cartão "Filtros" e vai para o título <b>"Detalhe de…"</b>, porque agora só muda essa seção. Valor único, sempre com valor, Estudantes como padrão. Liga ao gauge, aos cartões de detalhe e à satisfação. O título traz a instrução "escolha o público ao lado". O cartão de título só filtra cartões da mesma aba. ${S.ok} ${S.t('T29')}`],
+    ['2', `Ajuste de 14/12 (TB02): o topo vira <b>3 cartões Trend, um por público</b>, com o NPS e as variações, como a Viviane pediu ("um resuminho estudante, gestor e professor"). Sai o par "gauge + Variação do NPS", lido como repetido. Na regional e na escola entra "vs. estado". O gauge, com as 4 faixas, desce para o detalhe do público escolhido. A documentação aceita rótulo opcional em cada faixa, mas não diz se aparece no gráfico. ${S.ok} ${S.t('T30')}`],
+    ['3', `Promotores, neutros e detratores do público escolhido: <b>3 cartões Trend</b>, mais o número de respostas. A variação sai em %, não em pontos percentuais. Detratores com cor invertida: cair é bom. ${S.ok} ${S.t('T28')}`],
     ['4', `Para Estudantes, a satisfação não tem dado. A opção "esconder o cartão sem resultado" tira o cartão. Aqui ele aparece com "Sem resultados" para mostrar o caso. ${S.ok} ${S.t('T31')}`],
     ['5', `Série: no título "Detalhe de Estudantes", porque só muda essa seção. <b>Fica visível com qualquer público</b>: o Metabase não esconde um widget pelo valor de outro filtro. Com Professores ou Equipe gestora, não tem efeito. ${S.ok}`],
+    ['6', `Ajuste de 14/12 (TB02): a barra por público leva a faixa de notas <b>no nome de cada série</b>: "Promotores (notas 9 e 10)", "Neutros (notas 7 e 8)", "Detratores (notas 0 a 6)". O nome da série é texto livre e aparece na legenda. Assim o cartão se explica sem abrir o (i). ${S.ok}`],
   ]);
 };
 
 VIEWS.comparar = () => {
-  const sec = st.nivel === 'secretaria';
+  const sec = amplo(), isg = isISG();
   const so = NIVEIS[st.nivel].so, geo = (k, v) => so[k] || vazio(st.p[k]) || st.p[k] === v;
-  const pool = escolasR().filter((e) => (sec || e.reg === 'Cuiabá') && geo('regional', e.reg) && geo('municipio', e.mun) && geo('escola', e.nome));
+  const doNivel = new Set(escolasDoNivel().map((e) => e.nome));
+  const pool = escolasR().filter((e) => doNivel.has(e.nome) && geo('regional', e.reg) && geo('municipio', e.mun) && geo('escola', e.nome));
   const validas = pool.filter((e) => !e.abaixo);
   const fb = fRec() * (escolaRec() ? 0 : 1), rb = recorte();
-  const bins = [5, 5.5, 6, 6.5, 7, 7.5, 8].map((a, i) => { const b = (sec ? [2, 4, 7, 9, 11, 5, 2] : [0, 1, 1, 2, 2, 1, 1])[i]; return { a, n: rb ? Math.round(b * fb * (.7 + hash(rb + i) * .6)) : b }; });
+  const base = isg ? [12, 26, 45, 62, 70, 40, 15] : sec ? [2, 4, 7, 9, 11, 5, 2] : [0, 1, 1, 2, 2, 1, 1];
+  const bins = [5, 5.5, 6, 6.5, 7, 7.5, 8].map((a, i) => { const b = base[i]; return { a, n: rb ? Math.round(b * fb * (.7 + hash(rb + i) * .6)) : b }; });
   if (escolaRec()) { const g = pool[0]?.geral ?? 0; const bi = bins.findIndex((b) => g >= b.a && g < b.a + .5); if (bi >= 0) bins[bi].n = 1; }
   const ei = st.p.cEixo ? EIXOS.findIndex((e) => e.nome === st.p.cEixo) : -1;
   const dif = st.p.cValor !== 'Nota';
   const busca = st.p.cBusca;
   let linhas = pool.filter((e) => !busca || e.nome === busca);
-  const cell = (v, ref, abaixo) => abaixo ? { v: '·' } : dif ? { v: sg(v - ref), bg: heatDif(v - ref) } : { v: f1(v), bg: heatNota(v) };
+  /* Escola abaixo do mínimo: a ponta vê "·"; o ISG vê a nota (ajuste de 14/12, dados ocultos só para o ISG) */
+  const oculta = (abaixo) => abaixo && !isg;
+  const cell = (v, ref, abaixo) => oculta(abaixo) ? { v: '·' } : dif ? { v: sg(v - ref), bg: heatDif(v - ref) } : { v: f1(v), bg: heatNota(v) };
+  const nomeEsc = (e, inep = true) => ({ v: `<b>${e.nome}</b>${inep ? `<br><span style="color:#949AAB;font-size:11px">INEP ${e.inep}</span>` : ''}${e.abaixo && isg ? '<br><span style="color:#C8381A;font-size:11px;font-weight:700">abaixo do mínimo · a ponta não vê</span>' : ''}` });
   let cols, rows;
+  /* Ajuste de 14/12 (TB02, 00:24:29): Regional e Município entram como colunas de linha da tabela dinâmica, para o Excel baixado já vir com elas. O ISG ganha a coluna Rede. */
+  const lugarCols = [...(isg ? [{ t: 'Rede' }] : []), { t: 'Regional' }, { t: 'Município' }];
+  const lugar = (e) => [...(isg ? [e.rede] : []), e.reg, e.mun];
   if (ei < 0) {
-    cols = [{ t: 'Escola', cls: 'rh' }, { t: 'Município' }, { t: 'Respondentes', num: 1 }, { t: 'Geral', cls: 'hm' }, ...EIXOS.map((e) => ({ t: e.nome, cls: 'hm' }))];
-    rows = linhas.sort((a, b) => (a.abaixo - b.abaixo) || a.geral - b.geral).map((e) => [{ v: `<b>${e.nome}</b><br><span style="color:#949AAB;font-size:11px">INEP ${e.inep}</span>` }, e.mun, e.abaixo ? { v: `<span style="color:#C8381A;font-weight:900">${e.n}</span>` } : f0(e.n), cell(e.geral, BR.nota, e.abaixo), ...e.eixos.map((v, i) => cell(v, BR.eixos[i], e.abaixo))]);
+    cols = [{ t: 'Escola', cls: 'rh' }, ...lugarCols, { t: 'Respondentes', num: 1 }, { t: 'Geral', cls: 'hm' }, ...EIXOS.map((e) => ({ t: e.nome, cls: 'hm' }))];
+    rows = linhas.sort((a, b) => (a.abaixo - b.abaixo) || a.geral - b.geral).map((e) => [nomeEsc(e), ...lugar(e), e.abaixo ? { v: `<span style="color:#C8381A;font-weight:900">${e.n}</span>` } : f0(e.n), cell(e.geral, BR.nota, e.abaixo), ...e.eixos.map((v, i) => cell(v, BR.eixos[i], e.abaixo))]);
   } else {
     const cs = compsDo(ei);
-    cols = [{ t: 'Escola', cls: 'rh' }, { t: 'Nota do eixo', cls: 'hm' }, ...cs.map((c) => ({ t: c.nome, cls: 'hm' }))];
-    rows = linhas.map((e) => [{ v: `<b>${e.nome}</b>` }, cell(e.eixos[ei], BR.eixos[ei], e.abaixo), ...cs.map((c) => cell(r1(clamp(c.nota + (hash(e.inep + c.nome) - .5) * 2, 4, 9.5)), c.br, e.abaixo))]);
+    cols = [{ t: 'Escola', cls: 'rh' }, ...lugarCols, { t: 'Nota do eixo', cls: 'hm' }, ...cs.map((c) => ({ t: c.nome, cls: 'hm' }))];
+    rows = linhas.map((e) => [nomeEsc(e, false), ...lugar(e), cell(e.eixos[ei], BR.eixos[ei], e.abaixo), ...cs.map((c) => cell(r1(clamp(c.nota + (hash(e.inep + c.nome) - .5) * 2, 4, 9.5)), c.br, e.abaixo))]);
   }
+  /* Tabela de grupos (regionais na secretaria e no ISG, redes só no ISG): "Abrir eixo" também troca as colunas pelos componentes (ajuste de 14/12, TB01 e TB02) */
+  const grupoTab = (rotulo, lista, extraCol) => ei < 0
+    ? table([{ t: rotulo, cls: 'rh' }, ...(extraCol ? [{ t: 'Rede' }] : []), { t: 'Escolas', num: 1 }, { t: 'Geral', cls: 'hm' }, ...EIXOS.map((e) => ({ t: e.nome, cls: 'hm' }))],
+        lista.map((r) => [{ v: `<b>${r.nome}</b>` }, ...(extraCol ? [r.rede] : []), r.n, cell(r.geral, BR.nota), ...r.eixos.map((v, i) => cell(v, BR.eixos[i]))]), { cls: 'pivot' })
+    : table([{ t: rotulo, cls: 'rh' }, ...(extraCol ? [{ t: 'Rede' }] : []), { t: 'Nota do eixo', cls: 'hm' }, ...compsDo(ei).map((c) => ({ t: c.nome, cls: 'hm' }))],
+        lista.map((r) => [{ v: `<b>${r.nome}</b>` }, ...(extraCol ? [r.rede] : []), cell(r.eixos[ei], BR.eixos[ei]), ...r.comps(ei).map((v, j) => cell(v, compsDo(ei)[j].br))]), { cls: 'pivot' });
+  const regs = regionaisR().filter((r) => vazio(st.p.regional) || st.p.regional === r.nome);
+  const redes = isg ? redesR() : [];
   const lado = st.p.cLado.slice(0, 4).map((n) => escolasR().find((e) => e.nome === n)).filter(Boolean);
+  const ladoReg = sec ? st.p.cLadoReg.slice(0, 4).map((n) => regionaisR().find((r) => r.nome === n)).filter(Boolean) : [];
+  const ladoRede = isg ? st.p.cLadoRede.slice(0, 4).map((n) => redesR().find((r) => r.nome === n)).filter(Boolean) : [];
   const cats = ['Geral', ...EIXOS.map((e) => e.nome)];
   const cores = ['#5B2BA8', '#E8912A', '#2E9E8F', '#B04FA8'];
+  const ladoCard = (titulo, desc, lista) => card({ w: 24, h: 7, title: titulo, desc: desc + sobre('Comparar lado a lado'),
+    body: colChart(cats, [...lista.map((x, j) => ({ l: x.nome, c: cores[j], v: [x.geral, ...x.eixos] })), { l: 'Brasil', c: '#0A7FA6', v: [BR.nota, ...BR.eixos] }], { max: 10, ticks: [0, 2, 4, 6, 8, 10], W: 1200, H: 230, fmt: f1 }) });
+  const maxB = Math.max(3, ...bins.map((b) => b.n)), passo = maxB > 40 ? 20 : maxB > 12 ? 5 : maxB > 3 ? 4 : 1, topo = Math.ceil(maxB / passo) * passo;
   return embed(dataBar() + grid([
     card({ w: 24, h: 5, pin: 6, title: 'Como as escolas se distribuem pela nota geral', desc: 'Quantas escolas há em cada faixa de nota geral. A barra azul é a faixa onde está a média Brasil. As faixas só agrupam: não são níveis oficiais.' + sobre('Distribuição das escolas'),
       body: colChart(bins.map((b) => `${f1(b.a)} a ${f1(b.a + .4)}`), [{ l: 'Escolas', c: '#5B2BA8', v: bins.map((b) => b.a === 7 ? null : b.n) }, { l: 'Faixa da média Brasil (7,2)', c: '#0A7FA6', v: bins.map((b) => b.a === 7 ? b.n : null) }],
-        { stacked: true, max: sec ? 12 : 3, ticks: sec ? [0, 4, 8, 12] : [0, 1, 2, 3], W: 1200, H: 170 }) }),
-    heading({ text: 'Comparar todas', filters: param('cBusca') + param('cEixo', 1) + param('cValor') }),
-    card({ w: 24, h: 9, pin: 2, title: ei < 0 ? `${sec ? 'Escolas da rede' : 'Escolas da regional'}: nota geral e eixos` : `Escolas × componentes de ${EIXOS[ei].nome}`,
-      desc: 'Cada célula é a nota, de 0 a 10, com cor do vermelho ao verde. Em "Diferença ao Brasil", o amarelo é a média Brasil. Escola abaixo do mínimo de respostas aparece sem nota.' + sobre('Como ler a tabela'),
-      body: table(cols, rows, { cls: 'pivot', more: `${validas.length} de ${pool.length} escolas acima do mínimo de respostas${sec ? ' · rolagem no cartão' : ''}` }) }),
-    ...(sec ? [card({ w: 24, h: 4, title: 'Regionais: nota geral e eixos', desc: 'A nota da regional usa as respostas de todas as escolas dela, e não a média das notas das escolas.' + sobre('Como ler a tabela'),
-      body: table([{ t: 'Regional', cls: 'rh' }, { t: 'Escolas', num: 1 }, { t: 'Geral', cls: 'hm' }, ...EIXOS.map((e) => ({ t: e.nome, cls: 'hm' }))],
-        REGIONAIS.filter(([r]) => vazio(st.p.regional) || st.p.regional === r).map(([r, n, g0, es0]) => { const g = r1(g0 + dRec('rg' + r, 1, false)), es = es0.map((v, i) => r1(v + dRec('rg' + r + i, 1, false))); return [{ v: `<b>${r}</b>` }, n, cell(g, BR.nota), ...es.map((v, i) => cell(v, BR.eixos[i]))]; }), { cls: 'pivot' }) })] : []),
-    heading({ text: 'Comparar lado a lado', filters: param('cLado', 3) }),
-    card({ w: 24, h: 7, title: 'Nota geral e eixos das escolas escolhidas, contra o Brasil', desc: 'Escolha até 4 escolas no filtro "Escolas", ao lado do título "Comparar lado a lado". Cada cor é uma escola. A barra azul é o Brasil.' + sobre('Comparar lado a lado'),
-      body: colChart(cats, [...lado.map((e, j) => ({ l: e.nome, c: cores[j], v: [e.geral, ...e.eixos] })), { l: 'Brasil', c: '#0A7FA6', v: [BR.nota, ...BR.eixos] }], { max: 10, ticks: [0, 2, 4, 6, 8, 10], W: 1200, H: 230, fmt: f1 }) }),
+        { stacked: true, max: topo, ticks: Array.from({ length: topo / passo + 1 }, (_, i) => i * passo), W: 1200, H: 170 }) }),
+    heading({ text: 'Comparar todas: busque uma escola ou abra um eixo', pin: 7, filters: param('cBusca') + param('cEixo', 1) + param('cValor') }),
+    card({ w: 24, h: 9, pin: 2, title: ei < 0 ? `${isg ? (vazio(st.p.rede) ? 'Escolas de todas as redes' : 'Escolas das redes escolhidas') : sec ? 'Escolas da rede' : 'Escolas da regional'}: nota geral e eixos` : `Escolas × componentes de ${EIXOS[ei].nome}`,
+      desc: `Cada célula é a nota, de 0 a 10, com cor do vermelho ao verde. Em "Diferença ao Brasil", o amarelo é a média Brasil. ${isg ? 'Escola abaixo do mínimo de respostas aparece com nota e um aviso: só o ISG vê.' : 'Escola abaixo do mínimo de respostas aparece sem nota.'} ${isg ? 'Rede, ' : ''}Regional e Município saem no arquivo baixado.` + sobre('Como ler a tabela'),
+      body: table(cols, rows, { cls: 'pivot', more: `${validas.length} de ${pool.length} escolas acima do mínimo de respostas${isg ? ' · as demais aparecem só para o ISG' : ''}${sec ? ' · rolagem no cartão' : ''}` }) }),
+    ...(isg ? [card({ w: 24, h: 6, pin: 'I3', title: ei < 0 ? 'Redes: nota geral e eixos' : `Redes × componentes de ${EIXOS[ei].nome}`, desc: 'Uma linha por rede. A nota da rede usa as respostas de todas as escolas dela. "Abrir eixo" também vale para esta tabela. Só o ISG vê.' + sobre('Comparar redes'),
+      body: grupoTab('Rede', redes, false) })] : []),
+    ...(sec ? [card({ w: 24, h: ei < 0 ? (isg ? 7 : 4) : (isg ? 7 : 5), pin: 8, title: ei < 0 ? 'Regionais: nota geral e eixos' : `Regionais × componentes de ${EIXOS[ei].nome}`, desc: 'A nota da regional usa as respostas de todas as escolas dela, e não a média das notas das escolas. "Abrir eixo" também vale para esta tabela.' + sobre('Como ler a tabela'),
+      body: grupoTab('Regional', regs, isg) })] : []),
+    heading({ text: 'Escolas lado a lado: escolha até 4 escolas ao lado', filters: param('cLado', 3) }),
+    ladoCard('Nota geral e eixos das escolas escolhidas, contra o Brasil', 'Escolha até 4 escolas no filtro "Escolas", ao lado do título. Cada cor é uma escola. A barra azul é o Brasil.', lado),
+    ...(sec ? [
+      heading({ text: 'Regionais lado a lado: escolha até 4 regionais ao lado', pin: 9, filters: param('cLadoReg') }),
+      ladoCard('Nota geral e eixos das regionais escolhidas, contra o Brasil', 'Escolha até 4 regionais no filtro "Regionais", ao lado do título. Cada cor é uma regional. A barra azul é o Brasil.', ladoReg),
+    ] : []),
+    ...(isg ? [
+      heading({ text: 'Redes lado a lado: escolha até 4 redes ao lado', pin: 'I4', filters: param('cLadoRede') }),
+      ladoCard('Nota geral e eixos das redes escolhidas, contra o Brasil', 'Escolha até 4 redes no filtro "Redes", ao lado do título. Cada cor é uma rede. A barra azul é o Brasil. Só o ISG vê.', ladoRede),
+    ] : []),
   ]), 'EMBED METABASE · dashboard "Comparar"') + notesBox([
     ['1', `A <b>árvore de seletores</b> fica no título "Comparar todas", porque só muda a tabela: "Buscar escola" › "Abrir eixo" › "Valor", pela hierarquia. Sem eixo, a tabela mostra geral e 4 eixos. Com um eixo, mostra os componentes dele, como o "expandir" do v1. "Valor" troca nota por diferença ao Brasil. ${S.ok} ${S.t('T29')}`],
     ['2', `Mapa de calor por <b>formatação condicional</b>. Para as colunas mudarem com o eixo, é uma <b>tabela dinâmica</b> (pivot), que pinta as células por faixa. A tabela dinâmica não nasce de SQL: exige o construtor de consultas sobre uma tabela ou um model. A ordenação ao clicar no cabeçalho não é documentada no convidado. Por isso a ordem fixa: da menor para a maior nota. "Diferença ao Brasil" pede uma variável na consulta. ${S.ok} ${S.t('T22')}`],
@@ -903,53 +1018,99 @@ VIEWS.comparar = () => {
     ['4', `Plano B, se T22 ou T29 falharem: um componente próprio no site, em HTML, lendo os mesmos dados por uma API. Fica fora do Metabase e pede desenvolvimento. ${S.site}`],
     ['5', `A escola não vê esta aba (decisão 2 em aberto). Para a regional, a tabela de regionais sai: teria uma linha só. ${S.site}`],
     ['6', `Histograma: a linha tracejada do Brasil do v1 <b>não existe</b>. A linha de meta do Metabase é horizontal, no eixo da contagem, e não marca uma nota no eixo de baixo. Em vez dela, a faixa onde cai a média Brasil sai em outra cor, como segunda série calculada na consulta. O destaque "sua escola" saiu pelo mesmo motivo. ${S.no} → ${S.ok}`],
+    ['7', `Ajuste de 14/12 (TB02): a tabela de escolas ganha <b>Regional e Município</b>, para o Excel baixado já vir com elas (hoje se faz PROCV). A tabela dinâmica aceita mais de uma coluna de linha. Os títulos das seções viram instruções ("busque uma escola ou abra um eixo", "escolha até 4 escolas ao lado"). Falta conferir se as colunas de linha a mais não quebram o mapa de calor. ${S.ok} ${S.t('T22')}`],
+    ['8', `Ajuste de 14/12 (TB01 e TB02), só secretaria: <b>"Abrir eixo" também vale para a tabela de regionais</b>, que passa a mostrar regionais × componentes. Um filtro pode ligar a vários cartões da mesma aba. Responde ao "quais componentes priorizar na regional Cuiabá". Para a regional, a tabela segue fora (pergunta 6 da seção 11). ${S.ok} ${S.t('T22')}`],
+    ['9', `Ajuste de 14/12 (TB01 e TB02), só secretaria: <b>regionais lado a lado</b>, num cartão próprio com o filtro "Regionais" no título. Um mesmo gráfico não troca de escolas para regionais pelo filtro: são consultas diferentes. ${S.ok}`],
+    ...(isISG() ? [
+      ['I3', `Nível ISG (ajuste de 14/12): <b>tabela de redes</b>, como a de regionais, com "Abrir eixo" ligado. Volta a comparação entre estados que a seção 5 do plano tinha tirado, agora só para o ISG. A tabela de regionais ganha a coluna Rede. ${S.ok}`],
+      ['I4', `Nível ISG: <b>redes lado a lado</b>, com filtro "Redes" no título. Na ponta, o cartão some: o site não pede o token desse cartão, ou ele fica num dashboard só do ISG. Um cartão não some por nível dentro do mesmo dashboard. ${S.site} ${S.t('T31')}`],
+      ['I5', `Nível ISG: <b>escolas abaixo do mínimo aparecem com nota</b> e o aviso "a ponta não vê". A regra que esconde fica na consulta, ligada a um parâmetro travado no token ("ocultos"): o backend manda "sim" só para o ISG. A ponta continua vendo "·". ${S.ok}`],
+    ] : []),
   ]);
 };
 
 VIEWS.evolucao = () => {
   const lv = lvR();
-  const linhas = [{ nome: 'Nota geral', v: [lv.nota[1], lv.nota[0]], br: [7.1, BR.nota] }, ...[0, 1, 2, 3].map((i) => { const e = eixoData(i); return { nome: e.nome, v: [e.ant, e.nota], br: [r1(e.br - .1), e.br] }; })];
-  return embed(dataBar([], { sem: ['ano'] }) + grid(linhas.flatMap((l, k) => [
-    card({ w: 5, h: 5, pin: k === 0 ? 1 : 0, title: l.nome, desc: 'Nota do ciclo mais recente, contra o ciclo anterior e o Brasil.' + sobre('Evolução'), body: trend(l.v[1], [['vs. ano anterior', l.v[0]], ['vs. Brasil', l.br[1]]]) }),
-    card({ w: 19, h: 5, pin: k === 0 ? 2 : 0, title: `${l.nome} ao longo dos ciclos`, desc: 'Nota de cada ciclo no mesmo recorte. A linha tracejada é o Brasil. A série começa em 2024.' + sobre('Evolução'),
-      body: lineChart(['2024', '2025'], [{ l: 'Recorte escolhido', c: '#5B2BA8', v: l.v }, { l: 'Brasil', c: '#0A7FA6', v: l.br, dash: true, below: true }], { min: 5.5, max: 8, W: 1000, H: 200 }) }),
-  ])), 'EMBED METABASE · dashboard "Evolução"') + notesBox([
-    ['1', `Evolução volta, a pedido: <b>nota geral e os 4 eixos, um abaixo do outro</b>. Cada linha repete o par Trend + gráfico de linha. Quem quer um eixo rola até ele. ${S.ok}`],
+  const adj = isISG() && st.p.mesmas !== 'Todas as escolas' ? .1 : 0; /* só as mesmas escolas nos 2 ciclos muda o ciclo anterior */
+  const eixos = [0, 1, 2, 3].map(eixoData).map((e) => ({ ...e, ant: r1(e.ant + adj) }));
+  const antG = r1(lv.nota[1] + adj);
+  const COR_EIXO = ['#5B2BA8', '#E8912A', '#2E9E8F', '#B04FA8'];
+  const evi = EIXOS.findIndex((e) => e.nome === st.p.evEixo);
+  const cs = compsDo(evi).map((c) => ({ ...c, ant: r1(c.ant + adj), d: r1(c.nota - c.ant - adj) })).sort((a, b) => b.d - a.d);
+  return embed(dataBar(isISG() ? ['mesmas'] : [], { sem: ['ano'], mesmas: 'I7' }) + grid([
+    card({ w: 5, h: 5, pin: 1, title: 'Nota geral', desc: 'Nota do ciclo mais recente, contra o ciclo anterior, o Brasil e, na regional e na escola, o estado.' + sobre('Evolução'), body: trend(lv.nota[0], cmps3(antG, BR.nota, ESTADO().nota)) }),
+    card({ w: 19, h: 5, pin: 2, title: 'Nota geral ao longo dos ciclos', desc: 'Nota de cada ciclo no mesmo recorte. A linha tracejada é o Brasil. A série começa em 2024.' + sobre('Evolução'),
+      body: lineChart(['2024', '2025'], [{ l: 'Recorte escolhido', c: '#5B2BA8', v: [antG, lv.nota[0]] }, { l: 'Brasil', c: '#0A7FA6', v: [7.1, BR.nota], dash: true, below: true }], { min: 5.5, max: 8, W: 1000, H: 200 }) }),
+    heading({ text: 'Os 4 eixos' }),
+    ...eixos.map((e) => card({ w: 6, h: 4, title: e.nome, desc: `Nota do eixo ${e.nome} no ciclo mais recente.` + sobre('Evolução'), body: trend(e.nota, cmps3(e.ant, e.br, e.est)) })),
+    card({ w: 24, h: 6, pin: 6, title: 'Os 4 eixos ao longo dos ciclos', desc: 'Uma linha por eixo, no mesmo gráfico, para ver qual subiu e qual caiu. A cor é a do eixo; o Brasil fica nos cartões acima.' + sobre('Evolução'),
+      body: lineChart(['2024', '2025'], eixos.map((e, i) => ({ l: e.nome, c: COR_EIXO[i], v: [e.ant, e.nota] })), { min: 5.5, max: 8.5, W: 1200, H: 220 }) }),
+    heading({ text: 'Componentes ao longo dos ciclos: escolha o eixo ao lado', pin: 7, filters: param('evEixo') }),
+    card({ w: 24, h: cs.length > 8 ? 7 : 5, title: `Componentes de ${EIXOS[evi].nome}: ciclo anterior e ciclo atual`, desc: 'Cada linha é um componente, da maior alta para a maior queda. "Diferença" é em pontos, de 0 a 10. Com 2 ciclos, a tabela lê melhor que uma linha de 2 pontos.' + sobre('Evolução'),
+      body: table([{ t: 'Componente' }, { t: 'Ciclo anterior', num: 1 }, { t: 'Ciclo atual', num: 1 }, { t: 'Diferença', num: 1 }, { t: 'Brasil no ciclo atual', num: 1 }],
+        cs.map((c) => [c.nome, f1(c.ant), mini(c.nota), tint(c.d), f1(c.br)])) }),
+  ]), 'EMBED METABASE · dashboard "Evolução"') + notesBox([
+    ...(isISG() ? [['I7', `Nível ISG: filtro <b>"Escolas na série"</b>, com "Só as presentes nos 2 ciclos". Assim a mudança não vem de escola que entrou ou saiu da pesquisa. É um filtro comum sobre uma coluna calculada na consulta. A seção 5 do plano tinha tirado esse filtro; volta só para o ISG. ${S.ok}`]] : []),
+    ['1', `Evolução: nota geral no alto, com Trend e linha. Na regional e na escola, o Trend leva também "vs. estado" (ajuste de 14/12). ${S.ok}`],
     ['2', `Brasil em <b>linha tracejada</b>: o estilo é escolhido por série. Os valores aparecem nos pontos ("mostrar valores"). ${S.ok}`],
     ['3', `O filtro Ano some nesta aba: a linha mostra todos os anos. Cada aba é um dashboard, e o widget só aparece se estiver ligado a um cartão. O site não leva o Ano para cá. ${S.ok}`],
     ['4', `Com 2 ciclos, a linha tem 2 pontos. A ressalva "a regra mudou em 2025" vai no (i) e em Sobre os dados. ${S.site}`],
-    ['5', `Os filtros Etapa, Modalidade, Regional, Município e Escola refazem as 5 linhas para o recorte; a linha do Brasil não muda. A série se chama <b>"Recorte escolhido"</b>: o nome da série é fixo no cartão, e um mesmo dashboard atende os três níveis. "Sua escola" ou "Sua rede" ficaria errado quando a secretaria filtra uma escola. ${S.ok}`],
+    ['5', `Os filtros Etapa, Modalidade, Carga horária, Regional, Município e Escola refazem as linhas para o recorte; a linha do Brasil não muda. A série se chama <b>"Recorte escolhido"</b>: o nome da série é fixo no cartão, e um mesmo dashboard atende os três níveis. "Sua escola" ou "Sua rede" ficaria errado quando a secretaria filtra uma escola. ${S.ok}`],
+    ['6', `Ajuste de 14/12 (TB01 e TB02): os 4 eixos saem das 4 linhas separadas e vão para <b>um gráfico de linha com uma série por eixo</b>, mais um Trend por eixo. A comparação entre eixos fica numa olhada só. O Brasil sai desse gráfico para não somar 8 linhas: fica nos Trend. ${S.ok}`],
+    ['7', `Ajuste de 14/12 (TB01, "A gente melhorou em alimentação escolar"): nova seção <b>Componentes ao longo dos ciclos</b>, com filtro de eixo no título. É uma tabela comum feita em SQL, com colunas fixas "Ciclo anterior", "Ciclo atual" e "Diferença". A tabela dinâmica poria os anos nas colunas, mas não calcula a diferença entre elas. A diferença tem formatação condicional. ${S.ok}`],
   ]);
 };
 
-VIEWS.perguntas = () => {
+/* Perguntas do recorte da aba (Eixo › Componente › Tema › Público). Também alimenta as opções do filtro "Pergunta". */
+function perguntasDaAba() {
   const comp = st.p.qComp, tema = st.p.qTema, pubF = st.p.qPub;
   const ei = EIXOS.findIndex((e) => e.nome === st.p.qEixo);
   const compsList = comp ? [comp] : EIXOS[ei].comps;
   let qs = compsList.flatMap((c) => perguntasDo(c, tema && TEMAS[c].includes(tema) ? tema : null).filter((q) => !tema || q.tema === tema));
   if (pubF) qs = qs.filter((q) => q.quem.includes(pubF));
-  qs = qs.slice(0, 9);
+  return qs.slice(0, 9);
+}
+VIEWS.perguntas = () => {
+  const comp = st.p.qComp, tema = st.p.qTema, pubF = st.p.qPub;
+  const ei = EIXOS.findIndex((e) => e.nome === st.p.qEixo);
+  const compsList = comp ? [comp] : EIXOS[ei].comps;
+  const qs = perguntasDaAba();
+  if (st.p.qPerg && !qs.some((q) => q.texto === st.p.qPerg)) st.p.qPerg = null;
+  const qSel = qs.find((q) => q.texto === st.p.qPerg);
+  /* Distribuição em formato longo: uma linha por alternativa. Cada pergunta traz as suas alternativas, e a tabela não depende de uma escala fixa. */
+  const distQs = qSel ? [qSel] : qs.slice(0, 3);
+  const distRows = distQs.flatMap((q) => q.alts.map((a, i) => [...(qSel ? [] : [i === 0 ? { v: `<b>${esc(q.texto)}</b>` } : { v: '' }]), a, f0(q.pessoas[i]), { v: miniPct(q.dist[i]) }]));
   const c = comp ? todosComps().find((x) => x.nome === comp) : null;
   const temas = (comp ? temasDo(comp) : compsList.flatMap((x) => temasDo(x)).slice(0, 7)).filter((t) => !tema || t.nome === tema);
   const pubs = ['Estudantes', 'Professores', 'Equipe gestora'].filter((p) => !pubF || p === pubF);
+  /* Numa escola, a equipe gestora tem menos de 5 respostas: a ponta vê "·", o ISG vê a nota com aviso (ajuste de 14/12) */
+  const poucos = st.nivel === 'escola' || !!escolaRec();
+  const celPub = (q, p) => { const v = q.porPub[p]; if (v == null) return { v: '' };
+    if (poucos && p === 'Equipe gestora') return isISG() ? { v: `${f1(v)}<br><span style="color:#C8381A;font-size:10.5px;font-weight:700">menos de 5</span>`, bg: heatNota(v) } : { v: '·' };
+    return { v: f1(v), bg: heatNota(v) }; };
   return embed(dataBar(['qEixo', 'qComp', 'qTema', 'qPub'], { qEixo: 1 }) + grid([
     card({ w: 7, h: 4, title: comp ? 'Nota do componente' : 'Nota do eixo', desc: 'Nota do componente (ou do eixo, sem componente), contra o ano anterior e o Brasil.' + sobre('Nota do componente'),
-      body: c ? trend(c.nota, [['vs. ano anterior', c.ant], ['vs. Brasil', c.br]]) : (() => { const e = eixoData(ei); return trend(e.nota, [['vs. ano anterior', e.ant], ['vs. Brasil', e.br]]); })() }),
+      body: c ? trend(c.nota, cmps3(c.ant, c.br, c.est)) : (() => { const e = eixoData(ei); return trend(e.nota, cmps3(e.ant, e.br, e.est)); })() }),
     card({ w: 17, h: 4, title: 'Nota por tema', desc: 'Cada tema reúne algumas perguntas. Barra roxa: nota. Barra azul: Brasil.' + sobre('Temas'),
       body: rowChart(temas.map((t) => ({ l: t.nome, v: [t.nota, t.br] })), [{ l: 'Nota', c: '#5B2BA8' }, { l: 'Brasil', c: '#0A7FA6' }], { lw: 150, ticks: ['0', '2', '4', '6', '8', '10'] }) }),
-    card({ w: 24, h: qs.length > 6 ? 7 : 5, pin: 2, title: 'Quem puxa a nota: nota por público', desc: 'Nota de cada pergunta separada por quem respondeu. Célula vazia: o público não responde a pergunta. Abaixo de 5 respostas, o recorte fica oculto.' + sobre('Público respondente'),
-      body: table([{ t: 'Pergunta', cls: 'rh', wrap: 1 }, ...pubs.map((p) => ({ t: p, cls: 'hm' }))], qs.map((q) => [{ v: q.texto }, ...pubs.map((p) => q.porPub[p] == null ? { v: '' } : { v: f1(q.porPub[p]), bg: heatNota(q.porPub[p]) })]), { cls: 'pivot' }) }),
-    card({ w: 24, h: qs.length > 6 ? 7 : 5, pin: 3, title: 'Como cada pergunta foi respondida', desc: 'Parte de quem escolheu cada alternativa. Cada barra soma 100%. Em múltipla escolha, a soma pode passar de 100%.' + sobre('Como ler as alternativas'),
-      body: stack100(qs.map((q) => ({ l: `${q.cod} · ${q.texto}`, v: q.dist })), ALTS, ALT_COR, { lw: 330 }) }),
-    card({ w: 24, h: qs.length > 6 ? 7 : 5, pin: 4, title: 'Perguntas', desc: 'Todas as perguntas do recorte, com quem responde, o peso na nota do componente e quantas pessoas responderam. Baixe em Excel pelo menu do cartão.' + sobre('Peso na nota'),
-      body: table([{ t: 'Código' }, { t: 'Pergunta', wrap: 1 }, { t: 'Tema' }, { t: 'Quem responde' }, { t: 'Peso', num: 1 }, { t: 'Nota', num: 1 }, { t: 'Respondentes', num: 1 }],
-        qs.map((q) => [q.cod, q.texto, q.tema, q.quem, q.peso + '%', { v: mini(q.nota), bg: q.nota < 6 ? 'rgba(237,110,110,.16)' : '' }, f0(q.n)])) }),
+    card({ w: 24, h: qs.length > 6 ? 7 : 5, pin: 2, title: 'Quem puxa a nota: nota por público', desc: `Nota de cada pergunta separada por quem respondeu. Célula vazia: o público não responde a pergunta. ${isISG() ? 'Abaixo de 5 respostas, a nota aparece com o aviso "menos de 5": só o ISG vê.' : 'Abaixo de 5 respostas, aparece "·": o resultado fica oculto.'}` + sobre('Público respondente'),
+      body: table([{ t: 'Pergunta', cls: 'rh', wrap: 1 }, ...pubs.map((p) => ({ t: p, cls: 'hm' }))], qs.map((q) => [{ v: q.texto }, ...pubs.map((p) => celPub(q, p))]), { cls: 'pivot' }) }),
+    heading({ text: 'Como a pergunta foi respondida: escolha uma pergunta ao lado', pin: 3, filters: param('qPerg', 6) }),
+    card({ w: 24, h: qSel ? 5 : 9, title: qSel ? 'Pessoas por alternativa na pergunta escolhida' : 'Pessoas por alternativa (3 primeiras perguntas do recorte)',
+      desc: 'Quantas pessoas escolheram cada alternativa, e a parte delas em %. Cada pergunta tem as suas alternativas. Em múltipla escolha, a soma pode passar de 100%.' + sobre('Como ler as alternativas'),
+      body: table([...(qSel ? [] : [{ t: 'Pergunta', wrap: 1 }]), { t: 'Alternativa' }, { t: 'Pessoas', num: 1 }, { t: '% de quem respondeu', num: 1 }], distRows,
+        qSel ? {} : { more: `Escolha uma pergunta no filtro "Pergunta", ao lado do título, para ver só ela. O arquivo baixado traz todas as ${qs.length} perguntas do recorte.` }) }),
+    card({ w: 24, h: qs.length > 6 ? 7 : 5, pin: 4, title: 'Perguntas', desc: 'Todas as perguntas do recorte, com quem responde, quanto cada uma pesa na nota do componente e quantas pessoas responderam. O código fica no fim, para cruzar bases no Excel baixado pelo menu do cartão.' + sobre('Peso na nota'),
+      body: table([{ t: 'Pergunta', wrap: 1 }, { t: 'Tema' }, { t: 'Quem responde' }, { t: 'Peso na nota do componente', num: 1 }, { t: 'Nota', num: 1 }, { t: 'Respondentes', num: 1 }, { t: 'Código' }],
+        qs.map((q) => [q.texto, q.tema, q.quem, q.peso + '%', { v: mini(q.nota), bg: q.nota < 6 ? 'rgba(237,110,110,.16)' : '' }, f0(q.n), `<span style="color:#949AAB">${q.cod}</span>`])) }),
   ]), 'EMBED METABASE · dashboard "Explorar perguntas"') + notesBox([
     ['1', `Os filtros de dados são <b>os mesmos de todas as abas</b>, e os das perguntas entram no mesmo cartão "Filtros", depois de Escola: Eixo › Componente › Tema › Público, em cascata. O pedido de 08/12 de barra de dados <b>fixa</b> não é atendido: o cartão rola com a página (item F). São 10 widgets, em duas linhas no notebook. A documentação não diz como o cartão de título quebra os widgets que não cabem. ${S.ok} ${S.t('T29')}`],
     ['2', `Novo, tabela dinâmica <b>pergunta × público</b> com mapa de calor: mostra quem puxa a nota. Substitui o alternador de público do v1. Ajuste de 10/12: a linha traz <b>a pergunta completa</b>, não o código, e o cartão ocupa uma linha só. A tabela dinâmica aceita a coluna de texto como linha. A documentação não diz se o texto longo quebra ou é cortado. ${S.ok} ${S.t('T32')}`],
-    ['3', `Distribuição por alternativa em barras 100% deitadas. A documentação fala de 100% em barra vertical, não na horizontal. ${S.t('T24')}`],
-    ['4', `"Sobre esta pergunta" saiu. Código, quem responde, peso e respondentes viraram colunas. Download em Excel pelo menu do cartão: no gratuito não dá para esconder o download. ${S.ok}`],
+    ['3', `Ajuste de 14/12 (TB02, achado principal): a barra 100% com legenda única saiu. Ela supunha uma escala fixa de 5 níveis, e no instrumento as alternativas <b>mudam por pergunta</b> (sim, parcialmente, não; frequência; faixas de %). No lugar, uma <b>tabela comum em formato longo</b>: uma linha por alternativa, com <b>pessoas</b> e <b>%</b>. A coluna de % usa a mini barra da tabela. Funciona com qualquer escala, sem componente especial. Antes de construir, confirmar no dicionário quantos tipos de escala existem. ${S.ok}`],
+    ['4', `"Sobre esta pergunta" saiu. Quem responde, peso e respondentes viraram colunas. Ajuste de 14/12 (TB01 e TB02): a coluna vira <b>"Peso na nota do componente"</b>, e o <b>código vai para o fim</b> da tabela e sai do gráfico de distribuição. Ele fica no arquivo baixado, para cruzar bases. Download em Excel pelo menu do cartão: no gratuito não dá para esconder o download. ${S.ok} ${S.t('T32')}`],
     ['5', `Também saíram o alternador "% · média · N" e a linha que abria nas alternativas. Os três números estão em cartões diferentes na mesma tela. ${S.no}`],
+    ['7', `Ajuste de 14/12: numa escola, a equipe gestora tem menos de 5 respostas. A ponta vê "·" (anonimato); o <b>ISG vê a nota com o aviso "menos de 5"</b>. Mesmo parâmetro travado "ocultos" do Comparar. Para ver, escolha uma escola no nível ISG ou abra o nível Escola. ${S.ok}`],
+    ['6', `Ajuste de 14/12: filtro <b>Pergunta</b> no título da seção, porque só muda a tabela de alternativas. Fica em cascata com Eixo, Componente, Tema e Público, e tem busca. Sem pergunta escolhida, a tabela mostra as 3 primeiras do recorte, e o arquivo baixado traz todas. O texto longo da pergunta no widget é cortado com reticências. A documentação não diz como o widget lida com valores longos. ${S.ok} ${S.t('T32')}`],
   ]);
 };
 
@@ -1024,10 +1185,10 @@ const HELP = [
             <span class="mb-param set">Condição de Operação</span>${pinI(3)}</div>
           <div class="fx-sep">⋮ cartões da aba</div>
           <div class="fx-row"><h4>Detalhe do componente</h4><span class="mb-param">Componente</span>${pinI(4)}</div></div>`,
-        ['<b>Filtros comuns</b>: ano, etapa, modalidade, regional, município e escola. Estão em todas as abas e mudam a aba inteira.',
+        ['<b>Filtros comuns</b>: ano, etapa, modalidade, carga horária, regional, município e escola. Estão em todas as abas e mudam a aba inteira. No ISG, entram também rede e ano de implantação.',
          '<b>Filtro fixo</b>: o que o seu nível de acesso define já vem preenchido e não abre. Numa escola, regional, município e escola ficam fixos.',
          '<b>Filtros da aba</b>: entram no mesmo cartão, depois dos comuns, como Eixo, Público ou Tema.',
-         '<b>Filtro de uma parte</b>: fica ao lado do título dessa parte e só muda os cartões logo abaixo dele.']),
+         '<b>Filtro de uma parte</b>: fica ao lado do título dessa parte e só muda os cartões logo abaixo dele. O título diz o que escolher, como "escolha um componente ao lado".']),
       at: 'O widget mostra o nome do filtro enquanto está vazio e o valor escolhido depois. Passe o mouse para ver o nome. O cartão Filtros rola com a página: para trocar um filtro, volte ao topo.' },
     { t: 'Variação contra o ano anterior', onde: 'Todas',
       o: 'Compara a nota deste ciclo com a do ciclo anterior, no mesmo recorte. A mudança aparece em porcentagem.',
@@ -1045,6 +1206,14 @@ const HELP = [
       ex: 'Condição de Operação: 6,4 contra 6,7 do Brasil. O recorte está 0,3 ponto abaixo da média do país.',
       at: 'A média Brasil não muda com os seus filtros nem com o seu nível de acesso. Só fica pronta quando a coleta fecha em todos os estados.',
       tbc: 'A confirmar: se respeita o filtro de modalidade.' },
+    { t: 'Média do estado', onde: 'Regional e escola',
+      o: 'Nota de todas as escolas da rede estadual, na mesma etapa e no mesmo ano. Aparece como "vs. estado", a terceira comparação dos números grandes, só para a regional e a escola.',
+      fig: () => fig(fc('Nota geral', trend(6.8, [['vs. ano anterior', 6.9], ['vs. Brasil', 7.2], ['vs. estado', 7.0]]), 190, { dl: false }),
+        ['A nota do seu recorte.', 'A terceira linha compara com a rede estadual inteira.'],
+        { pins: [['.trend .val', 'l'], ['.cmp:nth-child(4) b', 'l']], w: 320 }),
+      ex: 'Uma escola com 6,8, o estado com 7,0 e o Brasil com 7,2: a escola está um pouco abaixo da própria rede e mais abaixo do país.',
+      at: 'A média do estado segue ano, etapa, modalidade e carga horária, e ignora regional, município e escola. Na secretaria ela não aparece, porque o recorte já é o estado.',
+      tbc: 'A confirmar no Metabase: a terceira comparação vinda de outra coluna (teste T28).' },
     { t: 'Setas e cores', onde: 'Todas',
       o: 'Verde é melhora, vermelho é piora. A cor sempre vem com uma seta ou um sinal, para não depender só dela.',
       fig: () => fig(`<div class="sig">
@@ -1071,12 +1240,12 @@ const HELP = [
         ['A nota geral do recorte, neste ciclo.', 'Quanto mudou desde o ano anterior, em %.', 'A distância para a média Brasil, em %.'],
         { pins: [['.trend .val', 'l'], ['.cmp:nth-child(2) b', 'l'], ['.cmp:nth-child(3) b', 'l']] }),
       ex: '6,9 com "▲ 1,5% vs. ano anterior: 6,8" e "▼ 4,2% vs. Brasil: 7,2": a nota subiu um pouco, mas ainda está abaixo do país.',
-      at: 'Não existe faixa oficial de "bom" ou "ruim". Compare com o Brasil e com o ano anterior. As médias partem de cada respondente, e não da média das escolas.',
+      at: 'Não existe faixa oficial de "bom" ou "ruim". Compare com o Brasil e com o ano anterior; na regional e na escola, também com o estado (veja "Média do estado"). As médias partem de cada respondente, e não da média das escolas.',
       tbc: 'A confirmar: o peso de cada eixo e de cada público na nota geral.' },
     { t: 'Quem respondeu', onde: 'Visão geral · Eixos',
       o: 'Uma rosca por público mostra quantas pessoas responderam, contra o total esperado.',
-      fig: () => fig(fc('Estudantes', donut([{ l: 'Responderam', v: 14272, c: '#5B2BA8' }, { l: 'Faltaram', v: 3794, c: '#E3E6EB', fg: '#4C5773' }]), 212, { w: 205 }),
-        ['Roxo: quem respondeu, com a porcentagem na fatia.', 'Cinza: quem faltou responder.', 'No centro, o total esperado: matrículas, para estudantes; quadro, para professores.'],
+      fig: () => fig(fc('Estudantes', donut([{ l: 'Responderam', v: 14272, c: '#5B2BA8' }, { l: 'Não responderam', v: 3794, c: '#E3E6EB', fg: '#4C5773' }]), 212, { w: 205 }),
+        ['Roxo: quem respondeu, com a porcentagem na fatia.', 'Cinza: quem não respondeu.', 'No centro, o total esperado: matrículas, para estudantes; quadro, para professores.'],
         { pins: [['.lg span:nth-child(1)', 'l'], ['.lg span:nth-child(2)', 'r'], ['svg text:nth-last-of-type(2)', 'r']], w: 300 }),
       ex: '14.272 estudantes responderam, de 18.066 matriculados: 79%. Passe o mouse na fatia para ver o número exato.',
       at: 'Uma escola só entra na conta com um mínimo de respostas em cada público. Veja "Mínimo de respostas".',
@@ -1085,7 +1254,7 @@ const HELP = [
       o: 'Os 5 componentes com maior nota (pontos fortes) e os 5 com menor nota (pontos de atenção) no recorte.',
       fig: () => fig(fc('Pontos de atenção', table([{ t: 'Componente' }, { t: 'Eixo' }, { t: 'Nota', num: 1 }, { t: 'vs Brasil', num: 1 }],
           [['Recursos Financeiros', 'Condição de Operação', mini(5.6), tint(-.7)], ['Infraestrutura', 'Condição de Operação', mini(6.0), tint(-.5)], ['Tempo na Escola', 'Condição de Operação', mini(6.3), tint(.1)]]), 170),
-        ['O componente.', 'O eixo de onde ele vem.', 'A nota, com uma barrinha para comparar de relance.', 'A diferença para o Brasil, em pontos. Verde: acima. Vermelho: abaixo.'],
+        ['O componente.', 'O eixo de onde ele vem.', 'A nota do componente, de 0 a 10.', 'A diferença para o Brasil, em pontos. Verde: acima. Vermelho: abaixo.'],
         { pins: [['thead th:nth-child(1)', 't'], ['thead th:nth-child(2)', 't'], ['thead th:nth-child(3)', 't'], ['thead th:nth-child(4)', 't']], wide: true }),
       ex: 'Recursos Financeiros tem 5,6, e o Brasil tem 6,3: a célula mostra −0,7 em vermelho.' },
     { t: 'O que mudou', onde: 'Visão geral',
@@ -1115,15 +1284,15 @@ const HELP = [
         ['Barra roxa: nota do tema no recorte.', 'Barra azul logo abaixo: o mesmo tema no Brasil.', 'Barra roxa menor que a azul: o tema está abaixo do país.'],
         { pins: [['.rc-row:nth-child(1) .rc-bar:nth-child(1)', 'c'], ['.rc-row:nth-child(2) .rc-bar:nth-child(2)', 'c'], ['.rc-row:nth-child(1) .rc-lbl', 'l']] }),
       ex: '"Oferta diária": 6,9 contra 7,8 do Brasil. É o tema que puxa Alimentação Escolar para baixo.' },
-    { t: 'Perguntas com menor nota', onde: 'Eixos',
-      o: 'As perguntas com a nota mais baixa no componente escolhido, ou no eixo todo quando nenhum componente está escolhido.',
+    { t: 'Perguntas com menor e maior nota', onde: 'Eixos',
+      o: 'Dois cartões lado a lado: as 5 perguntas com a nota mais baixa (o que evoluir) e as 5 com a mais alta (o que manter), no componente escolhido ou no eixo todo.',
       fig: () => fig(fc('Perguntas com menor nota', table([{ t: 'Pergunta', wrap: 1 }, { t: 'Quem responde' }, { t: 'Nota', num: 1 }],
           [['A escola garante oferta diária de refeições ao longo do ano.', 'Professores, Equipe gestora', mini(5.0)], ['Como você avalia a qualidade das refeições?', 'Equipe gestora', mini(5.1)]]), 160),
         ['A pergunta, por extenso.', 'Quais públicos respondem a ela.', 'A nota da pergunta. Veja como ela é calculada em "De resposta a nota".'],
         { pins: [['thead th:nth-child(1)', 't'], ['thead th:nth-child(2)', 't'], ['thead th:nth-child(3)', 't']], wide: true }) },
   ] },
   { id: 'nps', grupo: 'Abas', titulo: 'NPS e satisfação', sub: '"Eles recomendariam a escola?"',
-    intro: 'Escolha o público no filtro Público, no cartão Filtros. A aba mostra o NPS desse público, a comparação entre públicos e o detalhe de promotores, neutros e detratores.', itens: [
+    intro: 'No alto, o NPS dos 3 públicos lado a lado e a divisão de promotores, neutros e detratores. Para o detalhe de um público, escolha-o no filtro Público, ao lado do título "Detalhe de".', itens: [
     { t: 'NPS', onde: 'NPS',
       o: 'Mede o quanto as pessoas recomendariam a escola. Vai de −100 a 100.',
       fig: () => fig(`<div class="npsx"><div class="npsx-q">"De 0 a 10, o quanto você recomendaria esta escola?"</div>
@@ -1135,15 +1304,15 @@ const HELP = [
       at: 'O NPS não é uma nota de 0 a 10. Com mais detratores do que promotores, ele fica negativo.',
       tbc: 'A confirmar com a Visagio: os cortes 9-10, 7-8 e 0-6.' },
     { t: 'Faixas do NPS', onde: 'NPS',
-      o: 'O gauge mostra o NPS sobre quatro faixas fixas, iguais para todos os públicos.',
+      o: 'No detalhe do público escolhido, o gauge mostra o NPS sobre quatro faixas fixas, iguais para todos os públicos.',
       fig: () => fig(fc('NPS · Estudantes', gauge(20), 200, { dl: false }),
         ['A agulha e o número: o NPS do público escolhido.', 'Cada cor é uma faixa: Crítica (−100 a 0), Aperfeiçoamento (0 a 50), Qualidade (50 a 75) e Excelência (75 a 100).', 'Os números no arco são os cortes entre as faixas.'],
         { pins: [['svg > text:last-of-type', 'r'], ['svg > text:nth-of-type(1)', 'l'], ['svg > text:nth-of-type(7)', 'r']], w: 420 }),
       ex: 'NPS 20 cai na faixa Aperfeiçoamento.' },
     { t: 'Promotores, neutros e detratores', onde: 'NPS',
       o: 'A barra por público mostra como as respostas se dividem. Cada barra soma 100%.',
-      fig: () => fig(fc('Promotores, neutros e detratores por público', stack100([{ l: 'Estudantes', v: [45, 30, 25] }, { l: 'Professores', v: [50, 26, 24] }, { l: 'Equipe gestora', v: [65, 21, 14] }], ['Promotores', 'Neutros', 'Detratores'], ['#12805C', '#C9C5D3', '#C8381A'], { lw: 100 }), 178),
-        ['Verde: promotores.', 'Cinza: neutros.', 'Vermelho: detratores. Quanto menor, melhor.'],
+      fig: () => fig(fc('Promotores, neutros e detratores por público', stack100([{ l: 'Estudantes', v: [45, 30, 25] }, { l: 'Professores', v: [50, 26, 24] }, { l: 'Equipe gestora', v: [65, 21, 14] }], ['Promotores (notas 9 e 10)', 'Neutros (notas 7 e 8)', 'Detratores (notas 0 a 6)'], ['#12805C', '#C9C5D3', '#C8381A'], { lw: 100 }), 178),
+        ['Verde: promotores, quem deu 9 ou 10.', 'Cinza: neutros, quem deu 7 ou 8.', 'Vermelho: detratores, quem deu de 0 a 6. Quanto menor, melhor.'],
         { pins: [['.rc-row:nth-child(1) .st-bar span:nth-child(1)', 'c'], ['.rc-row:nth-child(1) .st-bar span:nth-child(2)', 'c'], ['.rc-row:nth-child(1) .st-bar span:nth-child(3)', 'c']] }),
       ex: 'Equipe gestora: 65% − 14% = NPS 51, na faixa Qualidade.',
       at: 'Nos cartões de detalhe, a variação está em %: "subiu 5%" quer dizer 5% a mais do que o valor anterior, não 5 pontos percentuais. Em detratores, cair é bom e a cor fica verde. Com Estudantes, o filtro Série, ao lado do título "Detalhe de Estudantes", mostra uma série; com os outros públicos, ele não muda nada.' },
@@ -1156,7 +1325,7 @@ const HELP = [
       at: 'Estudantes não respondem estes itens. Com Estudantes escolhido, o cartão some.',
       tbc: 'A confirmar: se é o mesmo dado do componente Satisfação, e se o cartão some no embed (teste T31). Na simulação ele aparece com "Sem resultados".' },
   ] },
-  { id: 'comparar', grupo: 'Abas', titulo: 'Comparar', sub: '"Quem priorizar?" Só secretaria e regional.',
+  { id: 'comparar', grupo: 'Abas', titulo: 'Comparar', sub: '"Quem priorizar?" Secretaria, regional e ISG.',
     intro: 'Mostra como as escolas se distribuem pela nota e compara uma a uma. Use para decidir onde agir primeiro.', itens: [
     { t: 'Distribuição das escolas', onde: 'Comparar',
       o: 'Quantas escolas há em cada faixa de nota geral.',
@@ -1171,28 +1340,43 @@ const HELP = [
           [[{ v: '<b>EE Exemplo 7</b>' }, '488', { v: '6,1', bg: heatNota(6.1) }, { v: '5,6', bg: heatNota(5.6) }, { v: '7,8', bg: heatNota(7.8) }], [{ v: '<b>EE Exemplo 31</b>' }, '612', { v: '7,6', bg: heatNota(7.6) }, { v: '7,0', bg: heatNota(7.0) }, { v: '8,3', bg: heatNota(8.3) }], [{ v: '<b>EE Exemplo 24</b>' }, { v: '<span style="color:#C8381A;font-weight:900">27</span>' }, { v: '·' }, { v: '·' }, { v: '·' }]], { cls: 'pivot' }), 190),
         ['A escola.', 'A cor vai do vermelho (nota baixa) ao verde (nota alta). Leia a linha para achar o eixo mais fraco da escola.', 'Escola abaixo do mínimo de respostas fica sem nota, com o número de respondentes em vermelho.'],
         { pins: [['tbody tr:nth-child(1) td:nth-child(1)', 'l'], ['thead th:nth-child(3)', 't'], ['tbody tr:nth-child(3) td:nth-child(2)', 'r']], wide: true }),
-      ex: 'Os filtros da tabela ficam ao lado do título "Comparar todas": "Buscar escola" acha uma escola; "Abrir eixo" troca as colunas pelos componentes de um eixo; "Valor" troca a nota pela diferença ao Brasil, e aí o amarelo é a média Brasil.',
+      ex: 'Regional e Município vêm em colunas, e saem no arquivo baixado. Os filtros da tabela ficam ao lado do título "Comparar todas": "Buscar escola" acha uma escola; "Abrir eixo" troca as colunas pelos componentes de um eixo; "Valor" troca a nota pela diferença ao Brasil, e aí o amarelo é a média Brasil.',
       at: 'A nota da regional usa as respostas de todas as escolas dela, e não a média das notas.',
       tbc: 'Os cortes de cor servem para ler a tabela. As faixas oficiais (níveis de maturidade) estão pendentes com o ISG.' },
     { t: 'Comparar lado a lado', onde: 'Comparar',
-      o: 'Coloca até 4 escolas uma ao lado da outra, na nota geral e nos 4 eixos, com o Brasil.',
+      o: 'Coloca até 4 escolas uma ao lado da outra, na nota geral e nos 4 eixos, com o Brasil. Na secretaria, um segundo cartão faz o mesmo com até 4 regionais, e "Abrir eixo" mostra os componentes de cada regional.',
       fig: () => fig(fc('Nota geral e eixos das escolas escolhidas', colChart(['Geral', 'Cond. Op.', 'Execução'], [{ l: 'EE Exemplo 7', c: '#5B2BA8', v: [6.1, 5.6, 6.4] }, { l: 'EE Exemplo 31', c: '#E8912A', v: [7.6, 7.0, 7.9] }, { l: 'Brasil', c: '#0A7FA6', v: [7.2, 6.7, 7.1] }], { max: 10, ticks: [0, 5, 10], W: 440, H: 190, fmt: f1 }), 260),
-        ['Escolha as escolas no filtro "Escolas", ao lado do título "Comparar lado a lado".', 'Cada cor é uma escola. A barra azul é sempre o Brasil.', 'Compare as barras do mesmo grupo: é a mesma nota em escolas diferentes.'],
+        ['Escolha as escolas no filtro "Escolas", ao lado do título "Escolas lado a lado".', 'Cada cor é uma escola. A barra azul é sempre o Brasil.', 'Compare as barras do mesmo grupo: é a mesma nota em escolas diferentes.'],
         { pins: [null, ['.lg span:nth-child(1)', 'l']] }) },
+    { t: 'Comparar redes', onde: 'Comparar · só ISG', isg: true,
+      o: 'A tabela "Redes" mostra a nota geral e os 4 eixos de cada rede, e "Abrir eixo" troca as colunas pelos componentes. Mais abaixo, "Redes lado a lado" põe até 4 redes juntas, com o Brasil.',
+      ex: 'As tabelas de escolas e de regionais ganham a coluna Rede, que também sai no arquivo baixado. Escola abaixo do mínimo de respostas aparece com nota e o aviso "abaixo do mínimo · a ponta não vê".',
+      at: 'A nota da rede usa as respostas de todas as escolas dela, e não a média das notas das escolas.' },
   ] },
   { id: 'evolucao', grupo: 'Abas', titulo: 'Evolução', sub: '"Estamos melhorando?"',
-    intro: 'Mostra a nota de cada ciclo, para saber se o recorte melhora com o tempo. A nota geral vem primeiro; os 4 eixos vêm logo abaixo, um por linha.', itens: [
+    intro: 'Mostra a nota de cada ciclo, para saber se o recorte melhora com o tempo. A nota geral vem primeiro; os 4 eixos vêm juntos num gráfico; por último, os componentes do eixo escolhido.', itens: [
     { t: 'Evolução', onde: 'Evolução',
-      o: 'Cada linha tem um número grande (o ciclo mais recente) e um gráfico com a nota de cada ciclo.',
+      o: 'No alto, a nota geral: um número grande (o ciclo mais recente) e um gráfico com a nota de cada ciclo. Depois, os 4 eixos: um número grande por eixo e um gráfico só, com uma linha de cor para cada eixo.',
       fig: () => fig(fc('Nota geral ao longo dos ciclos', lineChart(['2024', '2025'], [{ l: 'Recorte escolhido', c: '#5B2BA8', v: [6.8, 6.9] }, { l: 'Brasil', c: '#0A7FA6', v: [7.1, 7.2], dash: true, below: true }], { min: 6, max: 8, W: 440, H: 170 }), 250),
         ['Linha roxa: o "Recorte escolhido", com os filtros da aba.', 'Linha azul tracejada: o Brasil. Ela não muda com os filtros.', 'Cada ponto é um ciclo, com o valor escrito em cima.'],
         { pins: [['.lg span:nth-child(1)', 'l'], ['.lg span:nth-child(2)', 'r'], ['.dc-body svg circle', 'r']] }),
       ex: 'A linha roxa foi de 6,8 para 6,9 e a do Brasil de 7,1 para 7,2: o recorte melhorou, no mesmo ritmo do país, e a distância continua a mesma.',
       at: 'Esta aba não tem filtro de ano: a linha já mostra todos os ciclos. A série começa em 2024, então há só 2 pontos.',
       tbc: 'A regra de cálculo mudou em 2025. Confirmar com o ISG se 2024 e 2025 se comparam antes de usar para decisão.' },
+    { t: 'Componentes ao longo dos ciclos', onde: 'Evolução',
+      o: 'Uma tabela com os componentes do eixo escolhido: a nota no ciclo anterior, no ciclo atual e a diferença, da maior alta para a maior queda.',
+      fig: () => fig(fc('Componentes de Condição de Operação: ciclo anterior e ciclo atual', table([{ t: 'Componente' }, { t: 'Ciclo anterior', num: 1 }, { t: 'Ciclo atual', num: 1 }, { t: 'Diferença', num: 1 }],
+          [['Alimentação Escolar', '6,6', mini(7.2), tint(.6)], ['Infraestrutura', '6,3', mini(6.0), tint(-.3)]]), 160),
+        ['Escolha o eixo no filtro ao lado do título "Componentes ao longo dos ciclos".', 'A diferença em pontos: verde subiu, vermelho caiu.'],
+        { pins: [['thead th:nth-child(1)', 't'], ['thead th:nth-child(4)', 't']], wide: true }),
+      ex: 'Alimentação Escolar foi de 6,6 para 7,2: subiu 0,6 ponto. É o componente que mais melhorou no eixo.' },
+    { t: 'Escolas na série', onde: 'Evolução · só ISG', isg: true,
+      o: 'Filtro do cartão "Filtros". "Todas as escolas" usa as escolas de cada ciclo. "Só as presentes nos 2 ciclos" compara só as escolas que responderam nos dois anos.',
+      ex: 'Se 10 escolas novas entraram em 2025 com nota baixa, a nota da rede pode cair sem que nenhuma escola antiga tenha piorado. Com "Só as presentes nos 2 ciclos", essa queda some.',
+      at: 'Use para saber se a mudança vem das escolas ou da troca de escolas na pesquisa.' },
   ] },
   { id: 'perguntas', grupo: 'Abas', titulo: 'Explorar perguntas', sub: '"Por que esta nota?"',
-    intro: 'Desce do eixo até as perguntas, para entender o que forma uma nota. Comece pelo Eixo e vá afinando com Componente, Tema e Público.', itens: [
+    intro: 'Desce do eixo até as perguntas, para entender o que forma uma nota. Comece pelo Eixo e vá afinando com Componente, Tema e Público. Para ver as alternativas de uma pergunta, escolha-a no filtro Pergunta, ao lado do título da seção.', itens: [
     { t: 'Descer até as perguntas', onde: 'Explorar perguntas',
       o: 'Os filtros desta aba seguem a organização da pesquisa. Cada um só oferece as opções do anterior.',
       fig: () => fig(`<div class="fx"><div class="fx-row"><h4>Filtros</h4><span class="lbl-x">comuns…</span>
@@ -1208,16 +1392,17 @@ const HELP = [
         ['A pergunta, por extenso.', 'A nota de cada público, com a cor da escala.', 'Célula vazia: aquele público não responde a pergunta.'],
         { pins: [['tbody tr:nth-child(1) td:nth-child(1)', 'l'], ['tbody tr:nth-child(2) td:nth-child(2)', 'l'], ['tbody tr:nth-child(1) td:nth-child(4)', 'c']], wide: true }),
       ex: 'Na segunda pergunta, estudantes dão 6,2 e a equipe gestora dá 8,0. Quem puxa a nota para baixo são os estudantes.',
-      at: 'Quando um público tem menos de 5 respostas, o resultado dele fica oculto para proteger o anonimato.' },
+      at: 'Célula vazia quer dizer que o público não responde a pergunta. Com "·", o público tem menos de 5 respostas e o resultado fica oculto para proteger o anonimato.' },
     { t: 'Como ler as alternativas', onde: 'Explorar perguntas',
-      o: 'Mostra quantas pessoas escolheram cada alternativa de cada pergunta.',
-      fig: () => fig(fc('Como cada pergunta foi respondida', stack100([{ l: 'Oferta diária', v: [33, 32, 18, 12, 5] }], ALTS, ALT_COR, { lw: 90 }), 175),
-        ['Cada cor é uma alternativa, da mais positiva (verde escuro) à mais negativa (vermelho).', 'A barra soma 100% de quem respondeu.'],
-        { pins: [['.rc-row:nth-child(1) .st-bar span:nth-child(1)', 'c'], ['.rc-axis div span:nth-child(5)', 'l']] }),
-      ex: '33% concordam totalmente e 32% concordam: 65% veem a oferta como garantida.',
+      o: 'Mostra quantas pessoas escolheram cada alternativa da pergunta escolhida, em número e em %. Cada pergunta tem as suas alternativas.',
+      fig: () => fig(fc('Pessoas por alternativa na pergunta escolhida', table([{ t: 'Alternativa' }, { t: 'Pessoas', num: 1 }, { t: '% de quem respondeu', num: 1 }],
+          [['Sim', '2.000', { v: miniPct(33) }], ['Parcialmente', '1.000', { v: miniPct(17) }], ['Não', '3.000', { v: miniPct(50) }]]), 170),
+        ['A alternativa, como está no questionário. Muda de pergunta para pergunta: sim e não, frequência, faixas de %.', 'Quantas pessoas escolheram a alternativa.', 'A parte de quem respondeu, com uma barrinha para comparar.'],
+        { pins: [['thead th:nth-child(1)', 't'], ['thead th:nth-child(2)', 't'], ['thead th:nth-child(3)', 't']], wide: true }),
+      ex: 'De 6.000 estudantes, 2.000 disseram que sim, 1.000 que parcialmente e 3.000 que não. A nota da pergunta resume isso num número; a tabela mostra quantos estão em cada lado.',
       at: 'Em perguntas de múltipla escolha, a soma pode passar de 100%.' },
     { t: 'Peso na nota', onde: 'Explorar perguntas',
-      o: 'Quanto cada pergunta conta na nota do componente. Pergunta com peso maior mexe mais na nota.',
+      o: 'A coluna "Peso na nota do componente" diz quanto cada pergunta conta na nota do componente dela. Pergunta com peso maior mexe mais na nota.',
       fig: () => fig(`<div class="calc"><table class="calc-t"><tr><th>Pergunta</th><th>Peso</th><th>Nota</th><th>Peso × nota</th></tr>
           <tr><td>Oferta diária</td><td>50%</td><td>6,9</td><td>3,45</td></tr><tr><td>Qualidade</td><td>30%</td><td>7,8</td><td>2,34</td></tr><tr><td>Refeitório</td><td>20%</td><td>7,6</td><td>1,52</td></tr></table>
           <div class="calc-r">${pinI(1)}Nota do componente = 3,45 + 2,34 + 1,52 = <b class="big">7,3</b></div></div>`,
@@ -1241,8 +1426,12 @@ const HELP = [
       tbc: 'A confirmar: 15% ou 30%; 3 ou 5.' },
     { t: 'Por que alguns dados ficam ocultos', onde: 'Todas',
       o: 'Quando poucas pessoas de um público respondem, mostrar o resultado identificaria quem respondeu.',
-      ex: 'Numa escola, só o diretor respondeu pela equipe gestora. Mostrar a nota da equipe gestora seria mostrar a resposta do diretor. Por isso, abaixo de 5 respostas, o resultado daquele público fica oculto, e a célula aparece vazia.',
+      ex: 'Numa escola, só o diretor respondeu pela equipe gestora. Mostrar a nota da equipe gestora seria mostrar a resposta do diretor. Por isso, abaixo de 5 respostas, o resultado daquele público fica oculto, e a célula mostra "·".',
       tbc: 'A confirmar: o valor do mínimo.' },
+    { t: 'O que o ISG vê a mais', onde: 'Só ISG', isg: true,
+      o: 'O time operacional do ISG entra no painel com o e-mail do instituto e vê todas as redes, sem as regras que escondem dados da ponta.',
+      chips: ['Todas as redes, no filtro Rede', 'Tabela e lado a lado de redes, em Comparar', 'Ano de implantação', 'Só as mesmas escolas nos 2 ciclos, em Evolução', 'Escolas abaixo do mínimo, com aviso', 'Públicos com menos de 5 respostas, com aviso'],
+      at: 'Os dados que a ponta não vê servem ao acompanhamento. Não leve para a secretaria uma nota de escola abaixo do mínimo, nem a nota de um público com menos de 5 respostas: ela pode identificar quem respondeu.' },
     { t: 'Escolas fora da conta', onde: 'Todas',
       o: 'Algumas escolas ficam fora do resultado por regra. Por isso o total pode não bater com outras listas.',
       chips: ['Socioeducativas', 'Etapa mista', 'Abaixo do mínimo de respostas'],
@@ -1254,7 +1443,10 @@ const HELP = [
     { t: 'Tema', onde: 'Todas', o: 'Parte de um componente, que reúne algumas perguntas.' },
     { t: 'Ciclo', onde: 'Todas', o: 'Um ano de aplicação da pesquisa.' },
     { t: 'Etapa', onde: 'Todas', o: 'EF2 Integral, EM Integral ou EM em transição. As notas só se comparam dentro da mesma etapa.' },
-    { t: 'Modalidade', onde: 'Todas', o: 'Tipo de programa da escola integral, como SIT ou PEI.' },
+    { t: 'Modalidade', onde: 'Todas', o: 'Tipo de programa da escola integral, por extenso, como integral técnica ou integral propedêutica. As opções vêm da rede.' },
+    { t: 'Rede', onde: 'Só ISG', isg: true, o: 'A rede estadual ou o programa (por exemplo MT ou MA - IEMA). A ponta vê só a sua; o ISG escolhe uma ou várias.' },
+    { t: 'Ano de implantação', onde: 'Só ISG', isg: true, o: 'Ano em que a escola entrou no ensino integral, em faixas.' },
+    { t: 'Carga horária', onde: 'Todas', o: 'Horas diárias da escola integral: 7 ou 9 horas. Filtro comum, como a modalidade.' },
     { t: 'CAF', onde: 'Todas', o: 'Coordenação administrativo-financeira. Em SP não existe.' },
   ] },
   { id: 'ajuda', grupo: 'Regras', titulo: 'Onde peço ajuda', sub: 'Acesso, dado e interpretação.', itens: [
@@ -1265,6 +1457,8 @@ const HELP = [
 ];
 /* Ícone de cada aba: o mesmo da seção dela em Sobre os dados */
 const TAB_IC = { visao: 'dashboard', eixos: 'roadmap', nps: 'user--feedback', comparar: 'flow', evolucao: 'growth', perguntas: 'task', sobre: 'help' };
+/* Cor de cada aba (ajuste de 14/12, TB02): ícone do botão, sublinhado e selo do título. Tons escuros da marca, com contraste de 4,5:1 no branco. */
+const TAB_COR = { visao: '#C2006B', eixos: '#7A3BC4', nps: '#00779A', comparar: '#A85F00', evolucao: '#00805A', perguntas: '#2F57C8', sobre: '#5C6478' };
 const HELP_IC = { ler: 'help', visao: 'dashboard', eixos: 'roadmap', nps: 'user--feedback', comparar: 'flow', evolucao: 'growth', perguntas: 'task', conta: 'user--multiple', glossario: 'information', ajuda: 'headset' };
 const termId = (t) => 't-' + t.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-');
 const termH = (it) => `<div class="term" id="${termId(it.t)}" data-text="${esc([it.t, it.o, it.ex, it.at, ...(it.chips || [])].filter(Boolean).join(' ').toLowerCase())}">
@@ -1274,6 +1468,7 @@ const termH = (it) => `<div class="term" id="${termId(it.t)}" data-text="${esc([
   ${it.at ? `<div class="at-box"><b>Atenção</b><p>${it.at}</p></div>` : ''}
   ${it.tbc ? `<div class="tbc">${ico('warning--alt')}<span>${it.tbc}</span></div>` : ''}</div>`;
 VIEWS.sobre = () => {
+  const vis = (it) => !it.isg || isISG(); /* verbetes do ISG só aparecem no nível ISG: a página é do site */
   const grupos = [...new Set(HELP.map((h) => h.grupo))];
   return `<div class="help">
     <nav class="help-nav" aria-label="Índice"><label class="help-search">${ico('search')}<input type="search" id="help-q" placeholder="Buscar um termo" aria-label="Buscar um termo"></label>
@@ -1281,8 +1476,8 @@ VIEWS.sobre = () => {
     <div class="help-main">
       <div class="faq-ex"><b>Como usar esta página</b>Cada verbete começa com uma definição curta. Depois vem um exemplo do cartão como ele aparece no painel, com números que apontam as partes, e um exemplo com números. Use o índice ao lado ou a busca. O (i) de cada cartão do painel indica o verbete daqui.</div>
       ${HELP.map((h) => `<section id="sec-${h.id}"><h2><span class="faq-ic">${ico(HELP_IC[h.id] || 'information', 'icon-20')}</span><span><span class="cap">${h.grupo} · ${HELP.indexOf(h) + 1} de ${HELP.length}</span>${h.titulo}<small>${h.sub}</small></span></h2>
-        ${h.intro ? `<p class="sec-intro">${h.intro}</p><div class="toc"><span>Nesta parte:</span>${h.itens.map((it) => `<button class="toc-t" data-term="${termId(it.t)}">${it.t}</button>`).join('')}</div>` : ''}
-        ${h.itens.map(termH).join('')}</section>`).join('')}
+        ${h.intro ? `<p class="sec-intro">${h.intro}</p><div class="toc"><span>Nesta parte:</span>${h.itens.filter(vis).map((it) => `<button class="toc-t" data-term="${termId(it.t)}">${it.t}</button>`).join('')}</div>` : ''}
+        ${h.itens.filter(vis).map(termH).join('')}</section>`).join('')}
     </div></div>` + notesBox([
     ['1', `Central de ajuda em HTML: <b>índice lateral fixo</b>, busca e um verbete por (i) e por elemento que saiu do Metabase. A etiqueta rosa diz em que aba o termo aparece. Ajuste de 10/12: cada seção abre com um resumo e os atalhos "Nesta parte"; cada verbete tem definição curta, figura do cartão com marcadores numerados presos às partes, passos de leitura, exemplo com números e atenção. As figuras usam os mesmos gráficos do painel, com dados de exemplo. ${S.site}`],
     ['2', `O (i) de cada cartão termina com "Mais em Sobre os dados › verbete". Link na descrição abriria em nova aba no convidado. Por isso o texto só aponta. ${S.t('T27')}`],
@@ -1297,7 +1492,7 @@ const ico = (n, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 32 32" aria-
 function siteHead(a) {
   let extra = '<span class="spacer"></span>';
   if (a.id !== 'sobre') extra += `<button class="btn btn-ghost" data-aba="sobre" data-goto="${a.id}">Como ler esta aba${ico('arrow--right')}</button>`;
-  return `<div class="page-q">${a.id === 'visao' ? '<span class="pin" style="right:auto;left:-14px;top:-12px">G1</span>' : ''}<h1>${a.h1}</h1><p>${a.p}</p>${extra}</div>`;
+  return `<div class="page-q" style="--tc:${TAB_COR[a.id]}">${a.id === 'visao' ? '<span class="pin" style="right:auto;left:-14px;top:-12px">G1</span>' : ''}<span class="page-ic">${ico(TAB_IC[a.id])}</span><h1>${a.h1}</h1><p>${a.p}</p>${extra}</div>`;
 }
 /* Marcadores das figuras de Sobre os dados: presos ao elemento que explicam (l, r, t, b ou c) */
 function placePins() {
@@ -1317,12 +1512,13 @@ function render() {
   tipSeq = 0; for (const k in TIPS) delete TIPS[k];
   document.body.classList.toggle('notes', st.notas);
   document.body.classList.toggle('no-pins', !st.pins);
-  document.getElementById('escopo').innerHTML = `${ico('location')}<span>${lv.escopo.filter((x) => !x.startsWith('Ciclo')).join(' · ')}</span><span class="sep">|</span><span>ciclo ${st.p.ano}</span><span class="sep">|</span><span>atualizado em 05/12/2026</span>`;
+  const escopo = lv.escopo.filter((x) => !x.startsWith('Ciclo')).map((x) => x === 'Todas as redes' && !vazio(st.p.rede) ? `Redes ${st.p.rede.join(', ')}` : x);
+  document.getElementById('escopo').innerHTML = `${ico('location')}<span>${escopo.join(' · ')}</span><span class="sep">|</span><span>ciclo ${st.p.ano}</span><span class="sep">|</span><span>atualizado em 05/12/2026</span>`;
   document.getElementById('usuario').innerHTML = `<span>${lv.user}</span><span class="avatar">${lv.ini}</span>`;
   document.getElementById('niveis').innerHTML = Object.entries(NIVEIS).map(([k, v]) => `<button data-nivel="${k}" aria-pressed="${st.nivel === k}">${v.nome}</button>`).join('');
   const abas = ABAS.filter((a) => !(a.sem || []).includes(st.nivel));
   if (!abas.find((a) => a.id === st.aba)) st.aba = 'visao';
-  document.getElementById('tabs').innerHTML = abas.map((a) => `<button class="tab" data-aba="${a.id}" ${st.aba === a.id ? 'aria-current="page"' : ''}>${ico(TAB_IC[a.id])}${a.nome}</button>`).join('');
+  document.getElementById('tabs').innerHTML = abas.map((a) => `<button class="tab" data-aba="${a.id}" style="--tc:${TAB_COR[a.id]}" ${st.aba === a.id ? 'aria-current="page"' : ''}>${ico(TAB_IC[a.id])}${a.nome}</button>`).join('');
   const a = ABAS.find((x) => x.id === st.aba);
   document.getElementById('main').innerHTML = siteHead(a) + VIEWS[a.id]();
   const n = document.getElementById('notas'); n.innerHTML = ico(st.notas ? 'view' : 'view--off') + (st.notas ? 'Anotações da proposta: visíveis' : 'Anotações da proposta: ocultas'); n.setAttribute('aria-pressed', st.notas);
@@ -1359,6 +1555,7 @@ document.addEventListener('click', (e) => {
     if (o) {
       if (P.multi) { const i = pop._tmp.indexOf(o.dataset.opt); if (i >= 0) pop._tmp.splice(i, 1); else if (pop._tmp.length < 4) pop._tmp.push(o.dataset.opt); o.classList.toggle('on'); return; }
       st.p[k] = o.dataset.opt; if (k === 'eixo') st.p.comp = null; if (k === 'qEixo') { st.p.qComp = null; st.p.qTema = null; } if (k === 'qComp') st.p.qTema = null;
+      if (['qEixo', 'qComp', 'qTema', 'qPub'].includes(k)) st.p.qPerg = null;
       render(); return;
     }
     if (t.closest('.apply')) { if (P.multi) st.p[k] = pop._tmp; render(); }
@@ -1368,7 +1565,7 @@ document.addEventListener('click', (e) => {
   if (!b) { closePop(); return; }
   if (b.dataset.param) {
     const k = b.dataset.param, P = PARAMS[k];
-    if (t.closest('svg') && b.classList.contains('set') && !P.required && !NIVEIS[st.nivel].so[k] && t.closest('svg').outerHTML.includes('M3 3l6')) { st.p[k] = P.multi ? [] : null; render(); return; }
+    if (t.closest('svg') && b.classList.contains('set') && !P.required && !NIVEIS[st.nivel].so[k] && t.closest('svg').outerHTML.includes('M3 3l6')) { st.p[k] = P.multi ? [] : null; if (['qComp', 'qTema', 'qPub'].includes(k)) st.p.qPerg = null; render(); return; }
     if (pop && pop.dataset.k === k) closePop(); else openPop(b);
     return;
   }

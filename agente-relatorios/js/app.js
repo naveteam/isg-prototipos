@@ -22,14 +22,14 @@
   }
   /* ---------- Versões do relatório (B1) e data das bases (B3) ----------
      SIMULAÇÃO FICTÍCIA: guardar versões, a data de cada base e detectar "dados mais novos" depende de confirmação do time técnico.
-     r.versoes = [{ n, geradoEm, pedidoPor, bases: [{ id, nome, atualizada }], linhas, auditavel }]; a atual é a última. */
+     r.versoes = [{ n, geradoEm, pedidoPor, bases: [{ id, nome, atualizada }], linhas }]; a atual é a última. */
   const brDate = (s) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s || ''); return m ? new Date(+m[3], +m[2] - 1, +m[1]).getTime() : 0; };
   const baseAtual = (id) => (DATA.BASES.find((b) => b.id === id) || {}).atualizada || '';
   function snapBases(spec, datas) {
     return E.bases(spec).map((b) => ({ id: b.id, nome: b.label, atualizada: (datas && datas[b.id]) || baseAtual(b.id) }));
   }
   function novaVersao(r, n, geradoEm, datas) {
-    return { n, geradoEm, pedidoPor: DATA.usuario.nome, bases: snapBases(r.spec, datas), linhas: E.columns(r.spec).rows, auditavel: !!r.spec.auditavel };
+    return { n, geradoEm, pedidoPor: DATA.usuario.nome, bases: snapBases(r.spec, datas), linhas: E.columns(r.spec).rows };
   }
   /* Migração ao carregar: relatório pronto sem `versoes` ganha a V1 derivada dos campos atuais; versões do SEED (com `datas`) viram o formato final */
   function ensureVersoes(r) {
@@ -93,10 +93,16 @@
   }
 
   /* Aviso de que o pedido que estava em andamento ficou guardado, com atalho para o card dele */
-  function toastSaved(id) {
-    UI.toast('<b>Seu pedido anterior foi salvo como rascunho em Meus relatórios</b>', { label: 'Ver', fn: () => verRascunho(id) });
+  /* Salvar como rascunho: modal curta "Salvando rascunho" e, em seguida, Meus relatórios com o card destacado */
+  function draftCreated(id) {
+    state.modal = { kind: 'draft', id };
+    render();
+    setTimeout(() => {
+      if (!state.modal || state.modal.kind !== 'draft') return;
+      state.modal = null; state.chat = NOVO.fresh();
+      verRascunho(id);
+    }, 1400);
   }
-  /* "Ver": Meus relatórios com tudo à mostra, rolando até o card e destacando-o */
   function verRascunho(id) {
     const st = state.reps;
     st.filtro = 'todos'; st.q = ''; st.newId = id; st.scrollTo = id;
@@ -104,14 +110,11 @@
   }
 
   /* Abrir um rascunho ou criar a partir de um relatório leva a Novo relatório.
-     O pedido em andamento já fica salvo sozinho: troca direto e avisa. */
+     Sem salvamento automático: o pedido em andamento só fica guardado se a pessoa criou o rascunho. */
   function openInNovo(kind, id) {
     const c = state.chat;
     const same = kind === 'draft' && c && c.draftId === id && !c.sent;
-    let savedId = null;
-    if (!same && NOVO.hasInProgress() && NOVO.flushDraft()) savedId = c.draftId;
     goNovo(kind, id, same);
-    if (savedId) toastSaved(savedId);
   }
   function goNovo(kind, id, same) {
     state.modal = null;
@@ -120,19 +123,16 @@
   }
 
   /* Clicar na aba "Novo relatório" estando nela: começa um pedido novo.
-     O que estava em andamento já está salvo como rascunho; vindo de outra tela, o hash muda e nada é zerado. */
+     Vindo de outra tela, o hash muda e nada é zerado. */
   document.addEventListener('click', (e) => {
     const tab = e.target.closest && e.target.closest('.hdr-nav a.tab[href="#/novo"]');
     if (!tab || state.page !== 'novo' || state.modal) return;
     e.preventDefault();
     const c = state.chat;
     if (!c || !c.msgs.length) return;
-    const emAndamento = c.builderOn && !c.sent;
-    const id = emAndamento && NOVO.flushDraft() ? c.draftId : null;
     state.chat = NOVO.fresh();
     render();
     window.scrollTo(0, 0);
-    if (id) toastSaved(id);
   });
 
   /* Excluir: rascunho ou relatório pronto. Some da lista e do navegador, sem lixeira. */
@@ -236,11 +236,13 @@
       <div class="brand-stripe" aria-hidden="true"><span style="background:var(--brand-magenta)"></span><span style="background:var(--brand-roxo)"></span><span style="background:var(--brand-ciano)"></span><span style="background:var(--brand-amarelo)"></span><span style="background:var(--brand-menta)"></span></div>
       <div class="hdr-main">
         <div class="logo" aria-label="ISG">ISG</div>
-        <div class="hdr-title">Relatórios sob medida</div>
-        <nav class="hdr-nav" aria-label="Seções">${navHTML()}</nav>
-        <span class="proto-tag">Protótipo · dados fictícios</span>
-        <div class="user-chip" title="${esc(DATA.usuario.nome)} · ${esc(DATA.usuario.area)} · ISG"><span class="av">${icon('user--profile')}</span><span>${esc(DATA.usuario.nome)}</span></div>
+        <div class="hdr-titles">
+          <div class="hdr-title">Relatórios sob medida</div>
+          <div class="hdr-sub">${icon('ai-generate')}<span>Assistente para pedir extrações e cruzamentos dos dados da PADI</span></div>
+        </div>
+        <div class="user-chip"><span class="av">${icon('user--profile')}</span><span><b>${esc(DATA.usuario.nome)}</b>${esc(DATA.usuario.area)} · ISG</span></div>
       </div>
+      <nav class="hdr-nav" aria-label="Seções">${navHTML()}</nav>
     </header>`;
   }
 
@@ -263,6 +265,14 @@
         <p>Ele já está em <b>Meus relatórios</b>, com o status de processamento. A planilha fica pronta em cerca de 1 minuto e avisamos aqui quando terminar.</p>
       </div><div class="modal-ft"><button class="btn btn-secondary" data-modal="novo">Fazer outro pedido</button><button class="btn btn-primary" data-modal="fila">Acompanhar em Meus relatórios${icon('arrow--right')}</button></div></div></div>`;
     }
+    if (m.kind === 'draft') {
+      const r = find(m.id);
+      return `<div class="overlay ${m.shown ? '' : 'enter'}"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt" aria-busy="true"><div class="modal-bd">
+        <h3 id="mt">Salvando rascunho</h3><p>${esc(titleOf(r))}</p>
+        <ul class="steps"><li class="doing"><span class="spin"></span>Guardando a conversa e os blocos montados até aqui</li></ul>
+        <p class="muted" style="margin-top:8px">Em seguida você vai para <b>Meus relatórios</b>, onde pode retomar o pedido quando quiser.</p>
+      </div><div class="modal-ft"></div></div></div>`;
+    }
     if (m.kind === 'reproc') {
       const r = find(m.id);
       return `<div class="overlay ${m.shown ? '' : 'enter'}"><div class="modal ${m.kind === 'proc' && m.step >= 3 ? 'swap' : ''}" role="dialog" aria-modal="true" aria-labelledby="mt"><div class="modal-bd">
@@ -284,7 +294,6 @@
       </div><div class="modal-ft"><button class="btn btn-secondary" data-modal="cancel">Cancelar</button>${draft ? '' : `<button class="btn btn-secondary" data-modal="del-dl">Baixar antes${icon('download')}</button>`}<button class="btn btn-danger" data-modal="del">Excluir ${draft ? 'rascunho' : 'relatório'}${icon('trash-can')}</button></div></div></div>`;
     }
     if (m.kind === 'qual') return PAGES_RENDER.relatorios.qualModal(m);
-    if (m.kind === 'base') return PAGES_RENDER.bases.sugestaoModal(m);
     return '';
   }
 
@@ -327,6 +336,6 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.modal && ['reproc', 'del'].includes(state.modal.kind)) { state.modal = null; render(); } });
   // Esc na avaliação de qualidade fica a cargo da página Meus relatórios (guarda o voto já dado)
 
-  window.APP = { state, store, render, submit, save, find, download, titleOf, openInNovo, ultima, basesNovas };
+  window.APP = { state, store, render, submit, save, find, download, titleOf, openInNovo, ultima, basesNovas, draftCreated, verRascunho };
   route();
 })();
